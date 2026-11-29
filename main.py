@@ -184,7 +184,7 @@ def get_survey_offer_keyboard(lang: str = "ru") -> InlineKeyboardMarkup:
             ]
         ]
     )
-    def get_main_menu(lang: str = "ru") -> ReplyKeyboardMarkup:
+def get_main_menu(lang: str = "ru") -> ReplyKeyboardMarkup:
     if lang == "en":
         return ReplyKeyboardMarkup(
             keyboard=[
