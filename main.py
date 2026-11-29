@@ -731,7 +731,7 @@ def get_base_welcome_text(lang: str, mode_label: str, user_name: str = "") -> st
         f"Здорова, {call_name}! ❤️ На связи. 🚀 Выбран режим: <b>{mode_label}</b>.\n"
         f"Че как, рассказывай подробно, какие мысли в голове крутятся, давай перетрем за жизнь и планы. 🔥"
     )
-    @dp.message(F.text == "/start")
+@dp.message(F.text == "/start")
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
     grant_first_start_bonus_if_needed(message.from_user.id)
