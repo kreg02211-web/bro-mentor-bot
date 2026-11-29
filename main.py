@@ -1,6 +1,7 @@
 import os
 import io
 import json
+import time
 import base64
 import asyncio
 import threading
@@ -52,11 +53,6 @@ threading.Thread(target=run_server, daemon=True).start()
 TOKEN = os.environ.get("TOKEN", "")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 
-if not TOKEN:
-    raise RuntimeError("Не задана переменная окружения TOKEN")
-if not GROQ_API_KEY:
-    raise RuntimeError("Не задана переменная окружения GROQ_API_KEY")
-
 bot = Bot(token=TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
 groq_client = Groq(api_key=GROQ_API_KEY, timeout=45.0)
@@ -85,6 +81,16 @@ class OnboardingSurvey(StatesGroup):
     interests = State()
     problems = State()
 
+
+MAIN_MENU = ReplyKeyboardMarkup(
+    keyboard=[
+        [KeyboardButton(text="🌐 Язык"), KeyboardButton(text="🎭 Режимы")],
+        [KeyboardButton(text="🧹 Сброс"), KeyboardButton(text="⚡️ Инфо")],
+        [KeyboardButton(text="💳 Запросы"), KeyboardButton(text="🧬 Анкета")],
+    ],
+    resize_keyboard=True,
+    input_field_placeholder="Напиши бро или выбери кнопку...",
+)
 
 START_LANG_KEYBOARD = InlineKeyboardMarkup(
     inline_keyboard=[
@@ -184,6 +190,8 @@ def get_survey_offer_keyboard(lang: str = "ru") -> InlineKeyboardMarkup:
             ]
         ]
     )
+
+
 def get_main_menu(lang: str = "ru") -> ReplyKeyboardMarkup:
     if lang == "en":
         return ReplyKeyboardMarkup(
@@ -253,9 +261,7 @@ def get_mode_label(mode: str, lang: str) -> str:
 
 def get_today_str() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
-
-def load_db_unlocked() -> dict:
+    def load_db():
     if os.path.exists(DB_FILE):
         try:
             with open(DB_FILE, "r", encoding="utf-8") as f:
@@ -267,7 +273,7 @@ def load_db_unlocked() -> dict:
     return {}
 
 
-def save_db_unlocked(data: dict):
+def save_db(data):
     try:
         tmp_file = f"{DB_FILE}.tmp"
         with open(tmp_file, "w", encoding="utf-8") as f:
@@ -300,6 +306,7 @@ def sync_daily_quota(record: dict, today_str: str | None = None) -> tuple[dict, 
     if not isinstance(last_daily_date, str) or not last_daily_date:
         last_daily_date = None
 
+    # Дневной лимит (5 на день) включается только после того, как потрачены все 20 стартовых бонусных запросов
     if welcome_left == 0 and welcome_given:
         if last_daily_date is None:
             daily_left = DAILY_REQUESTS
@@ -317,7 +324,7 @@ def sync_daily_quota(record: dict, today_str: str | None = None) -> tuple[dict, 
     return record, changed
 
 
-def normalize_user_record(raw) -> dict:
+def normalize_user_record(raw):
     today = get_today_str()
 
     if isinstance(raw, list):
@@ -349,17 +356,22 @@ def normalize_user_record(raw) -> dict:
         profile = raw.get("profile", {})
         if not isinstance(profile, dict):
             profile = {}
-            welcome_requests = raw.get("welcome_requests")
-        if not isinstance(welcome_requests, int):
-            legacy_free = raw.get("free_requests")
-        if isinstance(legacy_free, int):
-                welcome_requests = max(0, legacy_free)
-            else:
-                welcome_requests = WELCOME_REQUESTS
 
-        welcome_bonus_given = raw.get("welcome_bonus_given")
-        if not isinstance(welcome_bonus_given, bool):
-            welcome_bonus_given = welcome_requests < WELCOME_REQUESTS or "free_requests" in raw
+        raw_welcome = raw.get("welcome_requests")
+        if isinstance(raw_welcome, int):
+            w_req = raw_welcome
+        else:
+            legacy_free = raw.get("free_requests")
+            if isinstance(legacy_free, int):
+                w_req = max(0, legacy_free)
+            else:
+                w_req = WELCOME_REQUESTS
+
+        raw_bonus = raw.get("welcome_bonus_given")
+        if isinstance(raw_bonus, bool):
+            w_given = raw_bonus
+        else:
+            w_given = w_req < WELCOME_REQUESTS or "free_requests" in raw
 
         daily_requests = raw.get("daily_requests", 0)
         if not isinstance(daily_requests, int):
@@ -383,8 +395,8 @@ def normalize_user_record(raw) -> dict:
             "lang": lang,
             "mode": mode,
             "profile": profile,
-            "welcome_bonus_given": welcome_bonus_given,
-            "welcome_requests": welcome_requests,
+            "welcome_bonus_given": w_given,
+            "welcome_requests": w_req,
             "daily_requests": daily_requests,
             "last_daily_date": last_daily_date,
             "requests_balance": requests_balance,
@@ -408,22 +420,22 @@ def normalize_user_record(raw) -> dict:
     return rec
 
 
-def get_user_record(user_id) -> dict:
+def get_user_record(user_id):
     with DB_LOCK:
-        db = load_db_unlocked()
+        db = load_db()
         user_str = str(user_id)
         raw = db.get(user_str)
         rec = normalize_user_record(raw)
         synced, changed = sync_daily_quota(dict(rec), get_today_str())
         if changed and isinstance(raw, dict):
             db[user_str] = synced
-            save_db_unlocked(db)
+            save_db(db)
         return synced
 
 
 def grant_first_start_bonus_if_needed(user_id) -> dict:
     with DB_LOCK:
-        db = load_db_unlocked()
+        db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
         if not current.get("welcome_bonus_given", False):
@@ -433,7 +445,7 @@ def grant_first_start_bonus_if_needed(user_id) -> dict:
             current["last_daily_date"] = None
         current, _ = sync_daily_quota(current, get_today_str())
         db[user_str] = current
-        save_db_unlocked(db)
+        save_db(db)
         return current
 
 
@@ -452,7 +464,7 @@ def has_messages_left(user_id) -> bool:
 
 def consume_one_message(user_id) -> tuple[bool, int]:
     with DB_LOCK:
-        db = load_db_unlocked()
+        db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
         current, _ = sync_daily_quota(current, get_today_str())
@@ -471,14 +483,14 @@ def consume_one_message(user_id) -> tuple[bool, int]:
             paid_left -= 1
         else:
             db[user_str] = current
-            save_db_unlocked(db)
+            save_db(db)
             return False, 0
 
         current["welcome_requests"] = welcome_left
         current["daily_requests"] = daily_left
         current["requests_balance"] = paid_left
         db[user_str] = current
-        save_db_unlocked(db)
+        save_db(db)
         return True, get_total_messages_left(current)
 
 
@@ -490,9 +502,18 @@ def append_messages_footer(reply_text: str, left_count: int, lang: str) -> str:
     return f"{reply_text}{footer}"
 
 
+def get_history(user_id):
+    rec = get_user_record(user_id)
+    print(
+        f"✅ Память загружена для {user_id}: сообщений -> {len(rec['history'])}, "
+        f"язык -> {rec['lang']}, режим -> {rec['mode']}"
+    )
+    return rec["history"]
+
+
 def save_history(user_id, history):
     with DB_LOCK:
-        db = load_db_unlocked()
+        db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
         clean = [
@@ -501,26 +522,31 @@ def save_history(user_id, history):
         ]
         current["history"] = clean[-MAX_HISTORY:]
         db[user_str] = current
-        save_db_unlocked(db)
+        save_db(db)
+        print(f"💾 Память сохранена для {user_id}: всего сообщений -> {len(clean[-MAX_HISTORY:])}")
+
+
 def save_user_profile(user_id, profile_data: dict):
     with DB_LOCK:
-        db = load_db_unlocked()
+        db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
         current["profile"] = profile_data
         db[user_str] = current
-        save_db_unlocked(db)
+        save_db(db)
+        print(f"🧬 Вечный профиль сохранён для {user_id}: {profile_data}")
 
 
 def add_user_requests(user_id, amount: int) -> int:
     with DB_LOCK:
-        db = load_db_unlocked()
+        db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
         new_balance = current.get("requests_balance", 0) + amount
         current["requests_balance"] = new_balance
         db[user_str] = current
-        save_db_unlocked(db)
+        save_db(db)
+        print(f"🧾 Баланс запросов для {user_id} пополнен на +{amount}: теперь {new_balance}")
         return new_balance
 
 
@@ -532,24 +558,30 @@ def set_user_lang(user_id, lang):
     if lang not in ["ru", "en"]:
         lang = "ru"
     with DB_LOCK:
-        db = load_db_unlocked()
+        db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
         current["lang"] = lang
         db[user_str] = current
-        save_db_unlocked(db)
+        save_db(db)
+        print(f"🌐 Язык для {user_id} изменён на: {lang}")
+
+
+def get_user_mode(user_id):
+    return get_user_record(user_id).get("mode", DEFAULT_MODE)
 
 
 def set_user_mode(user_id, mode):
     if mode not in VALID_MODES:
         mode = DEFAULT_MODE
     with DB_LOCK:
-        db = load_db_unlocked()
+        db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
         current["mode"] = mode
         db[user_str] = current
-        save_db_unlocked(db)
+        save_db(db)
+        print(f"🎭 Режим для {user_id} изменён на: {mode}")
 
 
 def build_system_prompt(lang: str, mode: str = DEFAULT_MODE, profile: dict | None = None) -> str:
@@ -662,6 +694,7 @@ def build_system_prompt(lang: str, mode: str = DEFAULT_MODE, profile: dict | Non
 
 ACTIVE_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
+print(f"Подключена модель: {ACTIVE_MODEL} | Vision: {VISION_MODEL}")
 
 
 def call_groq_with_retry(model: str, messages: list[dict], max_tokens: int = 2048, temperature: float = 0.5) -> str:
@@ -686,7 +719,6 @@ def call_groq_with_retry(model: str, messages: list[dict], max_tokens: int = 204
             last_err = e
             print(f"⚠️ Попытка {attempt + 1} вызова {model} не удалась: {e}")
             if attempt == 0:
-                import time
                 time.sleep(0.8)
     raise last_err
 
@@ -700,9 +732,7 @@ async def send_safe_message(message: Message, text: str, reply_markup=None, pars
             await message.answer(chunk, reply_markup=kb, parse_mode=parse_mode)
         except Exception:
             await message.answer(chunk, reply_markup=kb, parse_mode=None)
-
-
-def get_mode_selection_prompt(lang: str, user_name: str = "") -> str:
+            def get_mode_selection_prompt(lang: str, user_name: str = "") -> str:
     if lang == "en":
         call_name = user_name if user_name else "bro"
         return (
@@ -804,7 +834,10 @@ async def process_survey_yes(callback: CallbackQuery, state: FSMContext):
     except Exception:
         pass
 
-    q1 = "🔥 <b>Question 1/4:</b> How should I call you?" if lang == "en" else "🔥 <b>Вопрос 1/4:</b> Как мне тебя называть?"
+    if lang == "en":
+        q1 = "🔥 <b>Question 1/4:</b> How should I call you?"
+    else:
+        q1 = "🔥 <b>Вопрос 1/4:</b> Как мне тебя называть?"
     await callback.message.answer(q1, parse_mode="HTML")
 
 
@@ -814,11 +847,10 @@ async def survey_step_user_name(message: Message, state: FSMContext):
     await state.update_data(user_name=message.text.strip())
     await state.set_state(OnboardingSurvey.bot_name)
 
-    q2 = (
-        "😎 <b>Question 2/4:</b> How would you like to call me (the bot)?"
-        if lang == "en"
-        else "😎 <b>Вопрос 2/4:</b> Как бы ты хотел называть меня (бота)?"
-    )
+    if lang == "en":
+        q2 = "😎 <b>Question 2/4:</b> How would you like to call me (the bot)?"
+    else:
+        q2 = "😎 <b>Вопрос 2/4:</b> Как бы ты хотел называть меня (бота)?"
     await message.answer(q2, parse_mode="HTML")
 
 
@@ -828,11 +860,10 @@ async def survey_step_bot_name(message: Message, state: FSMContext):
     await state.update_data(bot_name=message.text.strip())
     await state.set_state(OnboardingSurvey.interests)
 
-    q3 = (
-        "🚀 <b>Question 3/4:</b> What are your hobbies and interests?"
-        if lang == "en"
-        else "🚀 <b>Вопрос 3/4:</b> Какие у тебя увлечения и интересы?"
-    )
+    if lang == "en":
+        q3 = "🚀 <b>Question 3/4:</b> What are your hobbies and interests?"
+    else:
+        q3 = "🚀 <b>Вопрос 3/4:</b> Какие у тебя увлечения и интересы?"
     await message.answer(q3, parse_mode="HTML")
 
 
@@ -842,11 +873,10 @@ async def survey_step_interests(message: Message, state: FSMContext):
     await state.update_data(interests=message.text.strip())
     await state.set_state(OnboardingSurvey.problems)
 
-    q4 = (
-        "🎯 <b>Question 4/4:</b> What problems, challenges, or goals are on your mind right now?"
-        if lang == "en"
-        else "🎯 <b>Вопрос 4/4:</b> Какие у тебя сейчас проблемы, затыки или цели?"
-    )
+    if lang == "en":
+        q4 = "🎯 <b>Question 4/4:</b> What problems, challenges, or goals are on your mind right now?"
+    else:
+        q4 = "🎯 <b>Вопрос 4/4:</b> Какие у тебя сейчас проблемы, затыки или цели?"
     await message.answer(q4, parse_mode="HTML")
 
 
@@ -938,6 +968,7 @@ async def _send_profile_card(message: Message, state: FSMContext):
     rec = get_user_record(message.from_user.id)
     lang = rec.get("lang", "ru")
     profile = rec.get("profile") or {}
+
     if not profile:
         text = (
             "Анкета ещё не заполнена. Хочешь написать анкету сейчас? 🎯"
@@ -994,6 +1025,7 @@ def _is_profile_trigger(text: str | None) -> bool:
 
 @dp.message(F.text.func(_is_profile_trigger))
 async def cmd_profile(message: Message, state: FSMContext):
+    print("🔥 НАЖАТА КНОПКА АНКЕТЫ:", repr(message.text))
     await _send_profile_card(message, state)
 
 
@@ -1136,6 +1168,10 @@ async def process_successful_payment(message: Message):
 
     new_balance = add_user_requests(user_id, added_requests)
     messages_left = get_total_messages_left(get_user_record(user_id))
+    print(
+        f"💰 Оплата Stars от {user_id}: +{added_requests} запросов "
+        f"(платный баланс: {new_balance}, всего доступно: {messages_left}) | ID: {payment.telegram_payment_charge_id}"
+    )
 
     if lang == "en":
         text = (
@@ -1178,6 +1214,7 @@ async def process_mode_callback(callback: CallbackQuery):
     lang = get_user_lang(callback.from_user.id)
     set_user_mode(callback.from_user.id, new_mode)
     label = get_mode_label(new_mode, lang)
+
     if lang == "en":
         confirm_text = f"Switched mode to <b>{label}</b>. Context updated, bro! 🔥"
         toast_text = f"Mode: {label}"
@@ -1252,13 +1289,13 @@ async def chat_with_photo(message: Message):
         history_note = f"[Фото: {caption}]" if caption else "[Фото без подписи]"
         history.append({"role": "user", "content": history_note})
         history.append({"role": "assistant", "content": reply})
+        history = history[-MAX_HISTORY:]
         save_history(user_id, history)
 
         final_reply = append_messages_footer(reply, left_after, lang)
         await send_safe_message(message, final_reply, reply_markup=get_main_menu(lang), parse_mode="HTML")
     except Exception as e:
-        err_text = f"Ошибка при разборе фото: {e}" if lang == "ru" else f"Photo analysis error: {e}"
-        await send_safe_message(message, err_text, reply_markup=get_main_menu(lang), parse_mode=None)
+        await send_safe_message(message, f"Ошибка при разборе фото: {e}", reply_markup=get_main_menu(lang), parse_mode=None)
 
 
 @dp.message(F.text)
@@ -1304,13 +1341,13 @@ async def chat_with_ai(message: Message, state: FSMContext):
 
         history.append({"role": "user", "content": message.text})
         history.append({"role": "assistant", "content": reply})
+        history = history[-MAX_HISTORY:]
         save_history(user_id, history)
 
         final_reply = append_messages_footer(reply, left_after, lang)
         await send_safe_message(message, final_reply, reply_markup=get_main_menu(lang), parse_mode="HTML")
     except Exception as e:
-        err_text = f"Ошибка: {e}" if lang == "ru" else f"Error: {e}"
-        await send_safe_message(message, err_text, reply_markup=get_main_menu(lang), parse_mode=None)
+        await send_safe_message(message, f"Ошибка: {e}", reply_markup=get_main_menu(lang), parse_mode=None)
 
 
 async def main():
