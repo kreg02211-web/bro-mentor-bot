@@ -1041,7 +1041,7 @@ async def cmd_mode(message: Message):
 
 
 @dp.message(F.text.in_({"/info", "⚡️ Инфо", "⚡️ Info"}))
-    async def cmd_info(message: Message):
+async def cmd_info(message: Message):
     user_id = message.from_user.id
     rec = get_user_record(user_id)
     lang = rec.get("lang", "ru")
