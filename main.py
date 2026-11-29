@@ -1053,7 +1053,7 @@ async def cmd_info(message: Message):
         mode_label = get_mode_label(mode, lang)
         msg_count = len(history)
         if lang == "en":
-        profile_status = "✅ Saved" if profile else "❌ Not filled"
+    profile_status = "✅ Saved" if profile else "❌ Not filled"
         text = (
             f"<b>Bro Mentor Status</b> 🔥\n"
             f"Language: <b>{lang_label}</b>\n"
