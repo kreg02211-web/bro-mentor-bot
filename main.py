@@ -139,7 +139,9 @@ def get_post_onboarding_mode_keyboard(lang: str = "ru") -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="🎯 Наставник", callback_data="onboard_mode_mentor")],
         ]
     )
-    BUY_REQUESTS_KEYBOARD = InlineKeyboardMarkup(
+
+
+BUY_REQUESTS_KEYBOARD = InlineKeyboardMarkup(
     inline_keyboard=[
         [InlineKeyboardButton(text="100 🧾 — 150 ⭐️", callback_data="buy_100")],
         [InlineKeyboardButton(text="200 🧾 — 250 ⭐️", callback_data="buy_200")],
@@ -182,9 +184,7 @@ def get_survey_offer_keyboard(lang: str = "ru") -> InlineKeyboardMarkup:
             ]
         ]
     )
-
-
-def get_main_menu(lang: str = "ru") -> ReplyKeyboardMarkup:
+    def get_main_menu(lang: str = "ru") -> ReplyKeyboardMarkup:
     if lang == "en":
         return ReplyKeyboardMarkup(
             keyboard=[
@@ -253,6 +253,8 @@ def get_mode_label(mode: str, lang: str) -> str:
 
 def get_today_str() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
 def load_db_unlocked() -> dict:
     if os.path.exists(DB_FILE):
         try:
@@ -347,8 +349,7 @@ def normalize_user_record(raw) -> dict:
         profile = raw.get("profile", {})
         if not isinstance(profile, dict):
             profile = {}
-
-        welcome_requests = raw.get("welcome_requests")
+            welcome_requests = raw.get("welcome_requests")
         if not isinstance(welcome_requests, int):
             legacy_free = raw.get("free_requests")
             if isinstance(legacy_free, int):
@@ -501,7 +502,7 @@ def save_history(user_id, history):
         current["history"] = clean[-MAX_HISTORY:]
         db[user_str] = current
         save_db_unlocked(db)
-def save_user_profile(user_id, profile_data: dict):
+        def save_user_profile(user_id, profile_data: dict):
     with DB_LOCK:
         db = load_db_unlocked()
         user_str = str(user_id)
@@ -731,6 +732,8 @@ def get_base_welcome_text(lang: str, mode_label: str, user_name: str = "") -> st
         f"Здорова, {call_name}! ❤️ На связи. 🚀 Выбран режим: <b>{mode_label}</b>.\n"
         f"Че как, рассказывай подробно, какие мысли в голове крутятся, давай перетрем за жизнь и планы. 🔥"
     )
+
+
 @dp.message(F.text == "/start")
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
@@ -1145,7 +1148,9 @@ async def process_successful_payment(message: Message):
             f"Осталось сообщений: <b>{messages_left}</b>"
         )
     await message.answer(text, reply_markup=get_main_menu(lang), parse_mode="HTML")
-    @dp.callback_query(F.data.in_({"lang_ru", "lang_en"}))
+
+
+@dp.callback_query(F.data.in_({"lang_ru", "lang_en"}))
 async def process_lang_callback(callback: CallbackQuery):
     new_lang = "en" if callback.data == "lang_en" else "ru"
     set_user_lang(callback.from_user.id, new_lang)
@@ -1173,7 +1178,6 @@ async def process_mode_callback(callback: CallbackQuery):
     lang = get_user_lang(callback.from_user.id)
     set_user_mode(callback.from_user.id, new_mode)
     label = get_mode_label(new_mode, lang)
-
     if lang == "en":
         confirm_text = f"Switched mode to <b>{label}</b>. Context updated, bro! 🔥"
         toast_text = f"Mode: {label}"
