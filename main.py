@@ -352,7 +352,7 @@ def normalize_user_record(raw) -> dict:
             welcome_requests = raw.get("welcome_requests")
         if not isinstance(welcome_requests, int):
             legacy_free = raw.get("free_requests")
-            if isinstance(legacy_free, int):
+    if isinstance(legacy_free, int):
                 welcome_requests = max(0, legacy_free)
             else:
                 welcome_requests = WELCOME_REQUESTS
