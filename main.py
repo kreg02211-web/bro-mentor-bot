@@ -261,7 +261,7 @@ def get_mode_label(mode: str, lang: str) -> str:
 
 def get_today_str() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    def load_db():
+def load_db():
     if os.path.exists(DB_FILE):
         try:
             with open(DB_FILE, "r", encoding="utf-8") as f:
