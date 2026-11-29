@@ -502,7 +502,7 @@ def save_history(user_id, history):
         current["history"] = clean[-MAX_HISTORY:]
         db[user_str] = current
         save_db_unlocked(db)
-        def save_user_profile(user_id, profile_data: dict):
+def save_user_profile(user_id, profile_data: dict):
     with DB_LOCK:
         db = load_db_unlocked()
         user_str = str(user_id)
