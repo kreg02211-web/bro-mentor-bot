@@ -1042,17 +1042,17 @@ async def cmd_mode(message: Message):
 
 @dp.message(F.text.in_({"/info", "⚡️ Инфо", "⚡️ Info"}))
 async def cmd_info(message: Message):
-    user_id = message.from_user.id
-    rec = get_user_record(user_id)
-    lang = rec.get("lang", "ru")
-    mode = rec.get("mode", DEFAULT_MODE)
-    history = rec.get("history", [])
-    profile = rec.get("profile") or {}
-    messages_left = get_total_messages_left(rec)
-    lang_label = "English 🇬🇧" if lang == "en" else "Русский 🇷🇺"
-    mode_label = get_mode_label(mode, lang)
-    msg_count = len(history)
-    if lang == "en":
+        user_id = message.from_user.id
+        rec = get_user_record(user_id)
+        lang = rec.get("lang", "ru")
+        mode = rec.get("mode", DEFAULT_MODE)
+        history = rec.get("history", [])
+        profile = rec.get("profile") or {}
+        messages_left = get_total_messages_left(rec)
+        lang_label = "English 🇬🇧" if lang == "en" else "Русский 🇷🇺"
+        mode_label = get_mode_label(mode, lang)
+        msg_count = len(history)
+        if lang == "en":
         profile_status = "✅ Saved" if profile else "❌ Not filled"
         text = (
             f"<b>Bro Mentor Status</b> 🔥\n"
