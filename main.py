@@ -5,7 +5,8 @@ import time
 import base64
 import asyncio
 import threading
-from datetime import datetime, timezone
+import urllib.request
+from datetime import datetime, timezone, timedelta
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from aiogram import Bot, Dispatcher, F
 from aiogram.fsm.context import FSMContext
@@ -52,6 +53,8 @@ threading.Thread(target=run_server, daemon=True).start()
 
 TOKEN = os.environ.get("TOKEN", "")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+UPSTASH_REDIS_REST_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
+UPSTASH_REDIS_REST_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
@@ -59,10 +62,12 @@ groq_client = Groq(api_key=GROQ_API_KEY, timeout=45.0)
 
 MAX_HISTORY = 40
 CONTEXT_HISTORY_LIMIT = 16
-DB_FILE = "chat_memory.json"
+DB_FILE = os.environ.get("DB_PATH", "chat_memory.json")
+REDIS_DB_KEY = "bro_mentor:db_v1"
 DB_LOCK = threading.Lock()
 WELCOME_REQUESTS = 20
 DAILY_REQUESTS = 5
+DEFAULT_TZ_OFFSET = 3
 CHANNEL_URL = "https://t.me/bro_mentor_tg"
 
 VALID_MODES = ("support", "bro", "mentor")
@@ -74,6 +79,15 @@ STAR_PACKS = {
     "buy_500": {"requests": 500, "stars": 500, "label": "500 запросов — 500 ⭐️"},
 }
 
+TZ_PRESETS = {
+    "tz_2": 2,
+    "tz_3": 3,
+    "tz_5": 5,
+    "tz_7": 7,
+    "tz_0": 0,
+    "tz_-5": -5,
+}
+
 
 class OnboardingSurvey(StatesGroup):
     user_name = State()
@@ -81,16 +95,6 @@ class OnboardingSurvey(StatesGroup):
     interests = State()
     problems = State()
 
-
-MAIN_MENU = ReplyKeyboardMarkup(
-    keyboard=[
-        [KeyboardButton(text="🌐 Язык"), KeyboardButton(text="🎭 Режимы")],
-        [KeyboardButton(text="🧹 Сброс"), KeyboardButton(text="⚡️ Инфо")],
-        [KeyboardButton(text="💳 Запросы"), KeyboardButton(text="🧬 Анкета")],
-    ],
-    resize_keyboard=True,
-    input_field_placeholder="Напиши бро или выбери кнопку...",
-)
 
 START_LANG_KEYBOARD = InlineKeyboardMarkup(
     inline_keyboard=[
@@ -192,13 +196,32 @@ def get_survey_offer_keyboard(lang: str = "ru") -> InlineKeyboardMarkup:
     )
 
 
+def get_tz_keyboard(lang: str = "ru") -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="UTC+2 (Калининград/Киев)", callback_data="tz_2"),
+                InlineKeyboardButton(text="UTC+3 (Москва/Минск)", callback_data="tz_3"),
+            ],
+            [
+                InlineKeyboardButton(text="UTC+5 (Екатеринбург/Астана)", callback_data="tz_5"),
+                InlineKeyboardButton(text="UTC+7 (Новосибирск/Красноярск)", callback_data="tz_7"),
+            ],
+            [
+                InlineKeyboardButton(text="UTC+0 (London)", callback_data="tz_0"),
+                InlineKeyboardButton(text="UTC-5 (New York)", callback_data="tz_-5"),
+            ],
+        ]
+    )
+
+
 def get_main_menu(lang: str = "ru") -> ReplyKeyboardMarkup:
     if lang == "en":
         return ReplyKeyboardMarkup(
             keyboard=[
                 [KeyboardButton(text="🌐 Language"), KeyboardButton(text="🎭 Modes")],
-                [KeyboardButton(text="🧹 Reset"), KeyboardButton(text="⚡️ Info")],
-                [KeyboardButton(text="💳 Requests"), KeyboardButton(text="🧬 Profile")],
+                [KeyboardButton(text="👤 Profile"), KeyboardButton(text="🕒 Date / Time")],
+                [KeyboardButton(text="💳 Requests"), KeyboardButton(text="🧬 Survey")],
             ],
             resize_keyboard=True,
             input_field_placeholder="Write to bro or pick a button...",
@@ -206,7 +229,7 @@ def get_main_menu(lang: str = "ru") -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="🌐 Язык"), KeyboardButton(text="🎭 Режимы")],
-            [KeyboardButton(text="🧹 Сброс"), KeyboardButton(text="⚡️ Инфо")],
+            [KeyboardButton(text="👤 Профиль"), KeyboardButton(text="🕒 Дата / время")],
             [KeyboardButton(text="💳 Запросы"), KeyboardButton(text="🧬 Анкета")],
         ],
         resize_keyboard=True,
@@ -218,20 +241,20 @@ async def setup_bot_commands(target_bot: Bot, chat_id: int | None = None, lang: 
     if lang == "en":
         commands = [
             BotCommand(command="start", description="Restart and choose language"),
-            BotCommand(command="profile", description="View or retake personal survey"),
+            BotCommand(command="profile", description="Account info & chat reset"),
+            BotCommand(command="survey", description="View or retake personal survey"),
+            BotCommand(command="time", description="Current date, time & timezone"),
             BotCommand(command="lang", description="Change language"),
             BotCommand(command="mode", description="Change chat mode"),
-            BotCommand(command="reset", description="Clear recent chat history"),
-            BotCommand(command="info", description="Bot status"),
         ]
     else:
         commands = [
             BotCommand(command="start", description="Перезапуск и выбор языка"),
-            BotCommand(command="profile", description="Моя анкета / пройти опрос заново"),
+            BotCommand(command="profile", description="Профиль, статистика и сброс чата"),
+            BotCommand(command="survey", description="Моя анкета / пройти опрос заново"),
+            BotCommand(command="time", description="Текущая дата, время и часовой пояс"),
             BotCommand(command="lang", description="Сменить язык"),
             BotCommand(command="mode", description="Сменить режим общения"),
-            BotCommand(command="reset", description="Очистить историю чата"),
-            BotCommand(command="info", description="Статус бота"),
         ]
     try:
         if chat_id is not None:
@@ -261,7 +284,50 @@ def get_mode_label(mode: str, lang: str) -> str:
 
 def get_today_str() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def format_tz_offset(offset: int) -> str:
+    return f"UTC+{offset}" if offset >= 0 else f"UTC{offset}"
+
+
+def get_user_datetime_info(tz_offset: int, lang: str = "ru") -> tuple[str, str, str]:
+    tz = timezone(timedelta(hours=tz_offset))
+    now = datetime.now(tz)
+    date_str = now.strftime("%d.%m.%Y")
+    time_str = now.strftime("%H:%M:%S")
+    if lang == "en":
+        weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    else:
+        weekdays = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
+    return date_str, time_str, weekdays[now.weekday()]
+    def _redis_request(command_parts: list[str]):
+    if not UPSTASH_REDIS_REST_URL or not UPSTASH_REDIS_REST_TOKEN:
+        return None
+    req = urllib.request.Request(
+        UPSTASH_REDIS_REST_URL,
+        data=json.dumps(command_parts).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {UPSTASH_REDIS_REST_TOKEN}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
 def load_db():
+    if UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN:
+        try:
+            res = _redis_request(["GET", REDIS_DB_KEY])
+            raw_val = res.get("result") if isinstance(res, dict) else None
+            if raw_val:
+                data = json.loads(raw_val)
+                if isinstance(data, dict):
+                    return data
+        except Exception as e:
+            print(f"⚠️ Ошибка чтения из Redis, читаю локальный файл: {e}")
+
     if os.path.exists(DB_FILE):
         try:
             with open(DB_FILE, "r", encoding="utf-8") as f:
@@ -274,13 +340,36 @@ def load_db():
 
 
 def save_db(data):
+    if UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN:
+        try:
+            _redis_request(["SET", REDIS_DB_KEY, json.dumps(data, ensure_ascii=False)])
+        except Exception as e:
+            print(f"⚠️ Ошибка записи в Redis: {e}")
+
     try:
+        db_dir = os.path.dirname(DB_FILE)
+        if db_dir:
+            os.makedirs(db_dir, exist_ok=True)
         tmp_file = f"{DB_FILE}.tmp"
         with open(tmp_file, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
         os.replace(tmp_file, DB_FILE)
     except Exception as e:
         print(f"❌ Ошибка записи файла памяти: {e}")
+
+
+def _assign_member_number_if_missing(db: dict, user_str: str, rec: dict) -> bool:
+    if isinstance(rec.get("member_number"), int) and rec["member_number"] > 0:
+        return False
+    max_num = 0
+    for key, val in db.items():
+        if key == "__meta__" or not isinstance(val, dict):
+            continue
+        num = val.get("member_number")
+        if isinstance(num, int) and num > max_num:
+            max_num = num
+    rec["member_number"] = max_num + 1
+    return True
 
 
 def sync_daily_quota(record: dict, today_str: str | None = None) -> tuple[dict, bool]:
@@ -306,7 +395,6 @@ def sync_daily_quota(record: dict, today_str: str | None = None) -> tuple[dict, 
     if not isinstance(last_daily_date, str) or not last_daily_date:
         last_daily_date = None
 
-    # Дневной лимит (5 на день) включается только после того, как потрачены все 20 стартовых бонусных запросов
     if welcome_left == 0 and welcome_given:
         if last_daily_date is None:
             daily_left = DAILY_REQUESTS
@@ -333,8 +421,10 @@ def normalize_user_record(raw):
             if isinstance(msg, dict) and msg.get("role") in ["user", "assistant"]
         ]
         rec = {
+            "member_number": 0,
             "lang": "ru",
             "mode": DEFAULT_MODE,
+            "tz_offset": DEFAULT_TZ_OFFSET,
             "profile": {},
             "welcome_bonus_given": True,
             "welcome_requests": WELCOME_REQUESTS,
@@ -347,12 +437,19 @@ def normalize_user_record(raw):
         return rec
 
     if isinstance(raw, dict):
+        member_number = raw.get("member_number", 0)
+        if not isinstance(member_number, int) or member_number < 0:
+            member_number = 0
+
         lang = raw.get("lang", "ru")
         if lang not in ["ru", "en"]:
             lang = "ru"
         mode = raw.get("mode", DEFAULT_MODE)
         if mode not in VALID_MODES:
             mode = DEFAULT_MODE
+        tz_offset = raw.get("tz_offset", DEFAULT_TZ_OFFSET)
+        if not isinstance(tz_offset, int) or not (-12 <= tz_offset <= 14):
+            tz_offset = DEFAULT_TZ_OFFSET
         profile = raw.get("profile", {})
         if not isinstance(profile, dict):
             profile = {}
@@ -392,8 +489,10 @@ def normalize_user_record(raw):
         ]
 
         rec = {
+            "member_number": member_number,
             "lang": lang,
             "mode": mode,
+            "tz_offset": tz_offset,
             "profile": profile,
             "welcome_bonus_given": w_given,
             "welcome_requests": w_req,
@@ -406,8 +505,10 @@ def normalize_user_record(raw):
         return rec
 
     rec = {
+        "member_number": 0,
         "lang": "ru",
         "mode": DEFAULT_MODE,
+        "tz_offset": DEFAULT_TZ_OFFSET,
         "profile": {},
         "welcome_bonus_given": True,
         "welcome_requests": WELCOME_REQUESTS,
@@ -426,8 +527,9 @@ def get_user_record(user_id):
         user_str = str(user_id)
         raw = db.get(user_str)
         rec = normalize_user_record(raw)
+        num_added = _assign_member_number_if_missing(db, user_str, rec)
         synced, changed = sync_daily_quota(dict(rec), get_today_str())
-        if changed and isinstance(raw, dict):
+        if changed or num_added or raw is None:
             db[user_str] = synced
             save_db(db)
         return synced
@@ -438,6 +540,7 @@ def grant_first_start_bonus_if_needed(user_id) -> dict:
         db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
+        _assign_member_number_if_missing(db, user_str, current)
         if not current.get("welcome_bonus_given", False):
             current["welcome_bonus_given"] = True
             current["welcome_requests"] = WELCOME_REQUESTS
@@ -467,6 +570,7 @@ def consume_one_message(user_id) -> tuple[bool, int]:
         db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
+        _assign_member_number_if_missing(db, user_str, current)
         current, _ = sync_daily_quota(current, get_today_str())
 
         welcome_left = current.get("welcome_requests", 0)
@@ -502,20 +606,12 @@ def append_messages_footer(reply_text: str, left_count: int, lang: str) -> str:
     return f"{reply_text}{footer}"
 
 
-def get_history(user_id):
-    rec = get_user_record(user_id)
-    print(
-        f"✅ Память загружена для {user_id}: сообщений -> {len(rec['history'])}, "
-        f"язык -> {rec['lang']}, режим -> {rec['mode']}"
-    )
-    return rec["history"]
-
-
 def save_history(user_id, history):
     with DB_LOCK:
         db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
+        _assign_member_number_if_missing(db, user_str, current)
         clean = [
             msg for msg in history
             if isinstance(msg, dict) and msg.get("role") in ["user", "assistant"]
@@ -523,7 +619,6 @@ def save_history(user_id, history):
         current["history"] = clean[-MAX_HISTORY:]
         db[user_str] = current
         save_db(db)
-        print(f"💾 Память сохранена для {user_id}: всего сообщений -> {len(clean[-MAX_HISTORY:])}")
 
 
 def save_user_profile(user_id, profile_data: dict):
@@ -531,10 +626,10 @@ def save_user_profile(user_id, profile_data: dict):
         db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
+        _assign_member_number_if_missing(db, user_str, current)
         current["profile"] = profile_data
         db[user_str] = current
         save_db(db)
-        print(f"🧬 Вечный профиль сохранён для {user_id}: {profile_data}")
 
 
 def add_user_requests(user_id, amount: int) -> int:
@@ -542,11 +637,11 @@ def add_user_requests(user_id, amount: int) -> int:
         db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
+        _assign_member_number_if_missing(db, user_str, current)
         new_balance = current.get("requests_balance", 0) + amount
         current["requests_balance"] = new_balance
         db[user_str] = current
         save_db(db)
-        print(f"🧾 Баланс запросов для {user_id} пополнен на +{amount}: теперь {new_balance}")
         return new_balance
 
 
@@ -561,14 +656,10 @@ def set_user_lang(user_id, lang):
         db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
+        _assign_member_number_if_missing(db, user_str, current)
         current["lang"] = lang
         db[user_str] = current
         save_db(db)
-        print(f"🌐 Язык для {user_id} изменён на: {lang}")
-
-
-def get_user_mode(user_id):
-    return get_user_record(user_id).get("mode", DEFAULT_MODE)
 
 
 def set_user_mode(user_id, mode):
@@ -578,24 +669,48 @@ def set_user_mode(user_id, mode):
         db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
+        _assign_member_number_if_missing(db, user_str, current)
         current["mode"] = mode
         db[user_str] = current
         save_db(db)
-        print(f"🎭 Режим для {user_id} изменён на: {mode}")
 
 
-def build_system_prompt(lang: str, mode: str = DEFAULT_MODE, profile: dict | None = None) -> str:
+def set_user_tz(user_id, offset: int):
+    if not (-12 <= offset <= 14):
+        offset = DEFAULT_TZ_OFFSET
+    with DB_LOCK:
+        db = load_db()
+        user_str = str(user_id)
+        current = normalize_user_record(db.get(user_str))
+        _assign_member_number_if_missing(db, user_str, current)
+        current["tz_offset"] = offset
+        db[user_str] = current
+        save_db(db)
+
+
+def build_system_prompt(
+    lang: str,
+    mode: str = DEFAULT_MODE,
+    profile: dict | None = None,
+    tz_offset: int = DEFAULT_TZ_OFFSET,
+) -> str:
     profile = profile or {}
     user_name = profile.get("user_name", "").strip()
     bot_name = profile.get("bot_name", "").strip()
     interests = profile.get("interests", "").strip()
     problems = profile.get("problems", "").strip()
+    date_str, time_str, weekday_str = get_user_datetime_info(tz_offset, lang)
+    tz_label = format_tz_offset(tz_offset)
 
     if lang == "en":
         effective_bot_name = bot_name if bot_name else "Gauter"
         base = (
             f"You are {effective_bot_name}, an older bro and real mentor. Keep it raw, grounded, and natural — "
-            "no cringey roleplay or stiff AI tone. STRUCTURE: write strictly 3 paragraphs of about 5-6 lines each, "
+            "no cringey roleplay or stiff AI tone. "
+            f"CURRENT DATE AND TIME: Today is {weekday_str}, {date_str}, current time is {time_str} ({tz_label}). "
+            "Always keep this real-time awareness in mind if the user asks what time/day it is, talks about sleep, "
+            "routines, deadlines, or plans. "
+            "STRUCTURE: write strictly 3 paragraphs of about 5-6 lines each, "
             "and at the very bottom add 1 short natural closing side-note line tailored strictly to the specific topic "
             "of the current conversation — NEVER repeat a canned phrase, NEVER write words like 'Conclusion', 'Summary', "
             "'Takeaway', or 'TL;DR', and NEVER use asterisks (**) or markdown formatting. Complete every sentence cleanly. "
@@ -644,6 +759,9 @@ def build_system_prompt(lang: str, mode: str = DEFAULT_MODE, profile: dict | Non
     effective_bot_name = bot_name if bot_name else "Гаутер"
     base = (
         f"Ты — {effective_bot_name}, старший кореш и бро. Живой пацан, без шизы, ботов и ролевых игр. "
+        f"АКТУАЛЬНАЯ ДАТА И ВРЕМЯ: Сейчас {weekday_str}, {date_str}, точное время {time_str} ({tz_label}). "
+        "Всегда учитывай реальное время суток, день недели и дату, если пользователь спрашивает который час, "
+        "пишет ночью/утром, обсуждает режим сна, тренировки, дедлайны или планы. "
         "ОБЩЕНИЕ КАК НАДО: Пиши живо и по делу, в стиле разговора двух реальных корешей. "
         "СТРУКТУРА ОТВЕТА: ОБЯЗАТЕЛЬНО делай ровно 3 абзаца примерно по 5-6 строк каждый, "
         "а в самом конце добавляй 1 короткую живую строку-сноску строго по контексту текущего разговора — "
@@ -694,7 +812,6 @@ def build_system_prompt(lang: str, mode: str = DEFAULT_MODE, profile: dict | Non
 
 ACTIVE_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
-print(f"Подключена модель: {ACTIVE_MODEL} | Vision: {VISION_MODEL}")
 
 
 def call_groq_with_retry(model: str, messages: list[dict], max_tokens: int = 2048, temperature: float = 0.5) -> str:
@@ -732,7 +849,7 @@ async def send_safe_message(message: Message, text: str, reply_markup=None, pars
             await message.answer(chunk, reply_markup=kb, parse_mode=parse_mode)
         except Exception:
             await message.answer(chunk, reply_markup=kb, parse_mode=None)
-def get_mode_selection_prompt(lang: str, user_name: str = "") -> str:
+            def get_mode_selection_prompt(lang: str, user_name: str = "") -> str:
     if lang == "en":
         call_name = user_name if user_name else "bro"
         return (
@@ -963,7 +1080,7 @@ async def process_channel_continue_callback(callback: CallbackQuery):
     await callback.message.answer(welcome_text, reply_markup=get_main_menu(lang), parse_mode="HTML")
 
 
-async def _send_profile_card(message: Message, state: FSMContext):
+async def _send_survey_card(message: Message, state: FSMContext):
     await state.clear()
     rec = get_user_record(message.from_user.id)
     lang = rec.get("lang", "ru")
@@ -973,7 +1090,7 @@ async def _send_profile_card(message: Message, state: FSMContext):
         text = (
             "Анкета ещё не заполнена. Хочешь написать анкету сейчас? 🎯"
             if lang == "ru"
-            else "Profile isn't filled out yet. Wanna write your survey now? 🎯"
+            else "Survey isn't filled out yet. Wanna write your survey now? 🎯"
         )
         await message.answer(text, reply_markup=get_survey_offer_keyboard(lang))
         return
@@ -1008,25 +1125,111 @@ async def _send_profile_card(message: Message, state: FSMContext):
     await send_safe_message(message, text, reply_markup=retake_kb, parse_mode="HTML")
 
 
-def _is_profile_trigger(text: str | None) -> bool:
+def _is_survey_trigger(text: str | None) -> bool:
     if not text:
         return False
     normalized = " ".join(text.replace("\ufe0f", "").strip().lower().split())
     return normalized in {
-        "/profile",
+        "/survey",
         "🧬 анкета",
-        "🧬 profile",
-        "🧬 профиль",
+        "🧬 survey",
         "анкета",
-        "profile",
-        "профиль",
+        "survey",
     }
 
 
-@dp.message(F.text.func(_is_profile_trigger))
+@dp.message(F.text.func(_is_survey_trigger))
+async def cmd_survey(message: Message, state: FSMContext):
+    await _send_survey_card(message, state)
+
+
+def _build_profile_overview(user_id: int, rec: dict) -> tuple[str, InlineKeyboardMarkup]:
+    lang = rec.get("lang", "ru")
+    mode = rec.get("mode", DEFAULT_MODE)
+    history = rec.get("history", [])
+    profile = rec.get("profile") or {}
+    member_num = rec.get("member_number", 1)
+    messages_left = get_total_messages_left(rec)
+    paid_left = max(0, rec.get("requests_balance", 0))
+    tz_offset = rec.get("tz_offset", DEFAULT_TZ_OFFSET)
+    lang_label = "English 🇬🇧" if lang == "en" else "Русский 🇷🇺"
+    mode_label = get_mode_label(mode, lang)
+    msg_count = len(history)
+
+    reset_kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🧹 Сбросить историю чата" if lang == "ru" else "🧹 Reset chat history",
+                    callback_data="profile_reset_chat",
+                )
+            ]
+        ]
+    )
+
+    if lang == "en":
+        survey_status = "✅ Saved" if profile else "❌ Not filled"
+        text = (
+            f"<b>👤 Bro Mentor Profile</b> 🔥\n\n"
+            f"🆔 Member ID: <b>#{member_num}</b> (<code>{user_id}</code>)\n"
+            f"🌐 Language: <b>{lang_label}</b>\n"
+            f"🎭 Mode: <b>{mode_label}</b>\n"
+            f"🕒 Timezone: <b>{format_tz_offset(tz_offset)}</b>\n"
+            f"🧬 Survey in memory: <b>{survey_status}</b>\n"
+            f"💬 Messages left: <b>{messages_left}</b> (purchased: <b>{paid_left}</b>)\n"
+            f"🧠 Saved messages in memory: <b>{msg_count}/{MAX_HISTORY}</b>"
+        )
+    else:
+        survey_status = "✅ Сохранена" if profile else "❌ Не заполнена"
+        text = (
+            f"<b>👤 Профиль Bro Mentor</b> 🔥\n\n"
+            f"🆔 Айди участника: <b>#{member_num}</b> (<code>{user_id}</code>)\n"
+            f"🌐 Язык: <b>{lang_label}</b>\n"
+            f"🎭 Режим: <b>{mode_label}</b>\n"
+            f"🕒 Часовой пояс: <b>{format_tz_offset(tz_offset)}</b>\n"
+            f"🧬 Анкета в памяти: <b>{survey_status}</b>\n"
+            f"💬 Осталось сообщений: <b>{messages_left}</b> (купленных: <b>{paid_left}</b>)\n"
+            f"🧠 Сообщений в памяти: <b>{msg_count}/{MAX_HISTORY}</b>"
+        )
+    return text, reset_kb
+
+
+@dp.message(F.text.in_({"/profile", "/info", "👤 Профиль", "👤 Profile", "⚡️ Инфо", "⚡️ Info"}))
 async def cmd_profile(message: Message, state: FSMContext):
-    print("🔥 НАЖАТА КНОПКА АНКЕТЫ:", repr(message.text))
-    await _send_profile_card(message, state)
+    await state.clear()
+    user_id = message.from_user.id
+    rec = get_user_record(user_id)
+    text, reset_kb = _build_profile_overview(user_id, rec)
+    await message.answer(text, reply_markup=reset_kb, parse_mode="HTML")
+
+
+@dp.callback_query(F.data == "profile_reset_chat")
+async def process_profile_reset_callback(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    user_id = callback.from_user.id
+    rec = get_user_record(user_id)
+    lang = rec.get("lang", "ru")
+    user_name = (rec.get("profile") or {}).get("user_name", "")
+    save_history(user_id, [])
+
+    updated_rec = get_user_record(user_id)
+    text, reset_kb = _build_profile_overview(user_id, updated_rec)
+
+    if lang == "en":
+        call_name = f", {user_name}" if user_name else ", bro"
+        toast = "Chat history cleared!"
+        note = f"Chat history wiped clean{call_name} (your saved survey and requests stay intact). 🌑"
+    else:
+        call_name = f", {user_name}" if user_name else ", бро"
+        toast = "История чата очищена!"
+        note = f"История чата очищена{call_name} (анкета и запросы сохранены, ничего не забыл). 🌑"
+
+    await callback.answer(toast)
+    try:
+        await callback.message.edit_text(text, reply_markup=reset_kb, parse_mode="HTML")
+    except Exception:
+        pass
+    await callback.message.answer(note, reply_markup=get_main_menu(lang))
 
 
 @dp.message(F.text.in_({"/reset", "🧹 Сброс", "🧹 Reset"}))
@@ -1039,11 +1242,65 @@ async def cmd_reset(message: Message, state: FSMContext):
 
     if lang == "en":
         call_name = f", {user_name}" if user_name else ", bro"
-        text = f"Chat history wiped clean{call_name} (your saved profile stays intact). 🌑"
+        text = f"Chat history wiped clean{call_name} (your saved survey stays intact). 🌑"
     else:
         call_name = f", {user_name}" if user_name else ", бро"
         text = f"История чата очищена{call_name} (анкета в памяти сохранена, ничего не забыл). 🌑"
     await message.answer(text, reply_markup=get_main_menu(lang))
+
+
+@dp.message(F.text.in_({"/time", "🕒 Дата / время", "🕒 Date / Time"}))
+async def cmd_datetime(message: Message):
+    rec = get_user_record(message.from_user.id)
+    lang = rec.get("lang", "ru")
+    tz_offset = rec.get("tz_offset", DEFAULT_TZ_OFFSET)
+    date_str, time_str, weekday_str = get_user_datetime_info(tz_offset, lang)
+
+    if lang == "en":
+        text = (
+            f"<b>🕒 Current Date & Time</b>\n\n"
+            f"📅 Date: <b>{date_str}</b> ({weekday_str})\n"
+            f"⏰ Time: <b>{time_str}</b>\n"
+            f"🌍 Timezone: <b>{format_tz_offset(tz_offset)}</b>\n\n"
+            f"Pick your timezone below if needed:"
+        )
+    else:
+        text = (
+            f"<b>🕒 Текущая дата и время</b>\n\n"
+            f"📅 Дата: <b>{date_str}</b> ({weekday_str})\n"
+            f"⏰ Время: <b>{time_str}</b>\n"
+            f"🌍 Часовой пояс: <b>{format_tz_offset(tz_offset)}</b>\n\n"
+            f"Если у тебя другое время — выбери свой пояс ниже:"
+        )
+    await message.answer(text, reply_markup=get_tz_keyboard(lang), parse_mode="HTML")
+
+
+@dp.callback_query(F.data.in_(set(TZ_PRESETS.keys())))
+async def process_tz_callback(callback: CallbackQuery):
+    new_offset = TZ_PRESETS[callback.data]
+    user_id = callback.from_user.id
+    set_user_tz(user_id, new_offset)
+    lang = get_user_lang(user_id)
+    date_str, time_str, weekday_str = get_user_datetime_info(new_offset, lang)
+
+    if lang == "en":
+        toast = f"Timezone set to {format_tz_offset(new_offset)}"
+        text = (
+            f"<b>🕒 Timezone Updated!</b>\n\n"
+            f"📅 Date: <b>{date_str}</b> ({weekday_str})\n"
+            f"⏰ Time: <b>{time_str}</b>\n"
+            f"🌍 Timezone: <b>{format_tz_offset(new_offset)}</b>"
+        )
+    else:
+        toast = f"Пояс: {format_tz_offset(new_offset)}"
+        text = (
+            f"<b>🕒 Часовой пояс обновлён!</b>\n\n"
+            f"📅 Дата: <b>{date_str}</b> ({weekday_str})\n"
+            f"⏰ Время: <b>{time_str}</b>\n"
+            f"🌍 Часовой пояс: <b>{format_tz_offset(new_offset)}</b>"
+        )
+    await callback.answer(toast)
+    await callback.message.edit_text(text, reply_markup=get_tz_keyboard(lang), parse_mode="HTML")
 
 
 @dp.message(F.text.in_({"/lang", "🌐 Язык", "🌐 Language"}))
@@ -1073,41 +1330,6 @@ async def cmd_mode(message: Message):
             f"Выбери, под каким углом будем общаться:"
         )
     await message.answer(text, reply_markup=get_mode_keyboard(lang), parse_mode="HTML")
-
-
-@dp.message(F.text.in_({"/info", "⚡️ Инфо", "⚡️ Info"}))
-async def cmd_info(message: Message):
-    user_id = message.from_user.id
-    rec = get_user_record(user_id)
-    lang = rec.get("lang", "ru")
-    mode = rec.get("mode", DEFAULT_MODE)
-    history = rec.get("history", [])
-    profile = rec.get("profile") or {}
-    messages_left = get_total_messages_left(rec)
-    lang_label = "English 🇬🇧" if lang == "en" else "Русский 🇷🇺"
-    mode_label = get_mode_label(mode, lang)
-    msg_count = len(history)
-    if lang == "en":
-        profile_status = "✅ Saved" if profile else "❌ Not filled"
-        text = (
-            f"<b>Bro Mentor Status</b> 🔥\n"
-            f"Language: <b>{lang_label}</b>\n"
-            f"Mode: <b>{mode_label}</b>\n"
-            f"Profile memory: <b>{profile_status}</b>\n"
-            f"Messages left: <b>{messages_left}</b>\n"
-            f"Saved messages in memory: <b>{msg_count}/{MAX_HISTORY}</b>"
-        )
-    else:
-        profile_status = "✅ Сохранена" if profile else "❌ Не заполнена"
-        text = (
-            f"<b>Статус Bro Mentor</b> 🔥\n"
-            f"Язык: <b>{lang_label}</b>\n"
-            f"Режим: <b>{mode_label}</b>\n"
-            f"Анкета в памяти: <b>{profile_status}</b>\n"
-            f"Осталось сообщений: <b>{messages_left}</b>\n"
-            f"Сообщений в памяти: <b>{msg_count}/{MAX_HISTORY}</b>"
-        )
-    await message.answer(text, reply_markup=get_main_menu(lang), parse_mode="HTML")
 
 
 @dp.message(F.text.in_({"💳 Запросы", "💳 Requests"}))
@@ -1233,6 +1455,7 @@ async def chat_with_photo(message: Message):
     lang = rec.get("lang", "ru")
     mode = rec.get("mode", DEFAULT_MODE)
     profile = rec.get("profile", {})
+    tz_offset = rec.get("tz_offset", DEFAULT_TZ_OFFSET)
     history = list(rec.get("history", []))
 
     if not has_messages_left(user_id):
@@ -1262,7 +1485,7 @@ async def chat_with_photo(message: Message):
             )
         )
 
-        system_prompt = build_system_prompt(lang, mode, profile)
+        system_prompt = build_system_prompt(lang, mode, profile, tz_offset)
         vision_messages = [{"role": "system", "content": system_prompt}] + history[-10:] + [
             {
                 "role": "user",
@@ -1300,8 +1523,8 @@ async def chat_with_photo(message: Message):
 
 @dp.message(F.text)
 async def chat_with_ai(message: Message, state: FSMContext):
-    if _is_profile_trigger(message.text):
-        await _send_profile_card(message, state)
+    if _is_survey_trigger(message.text):
+        await _send_survey_card(message, state)
         return
 
     user_id = message.from_user.id
@@ -1309,6 +1532,7 @@ async def chat_with_ai(message: Message, state: FSMContext):
     lang = rec.get("lang", "ru")
     mode = rec.get("mode", DEFAULT_MODE)
     profile = rec.get("profile", {})
+    tz_offset = rec.get("tz_offset", DEFAULT_TZ_OFFSET)
     history = list(rec.get("history", []))
 
     if not has_messages_left(user_id):
@@ -1322,7 +1546,7 @@ async def chat_with_ai(message: Message, state: FSMContext):
 
     trimmed_history = history[-CONTEXT_HISTORY_LIMIT:]
     messages_payload = (
-        [{"role": "system", "content": build_system_prompt(lang, mode, profile)}]
+        [{"role": "system", "content": build_system_prompt(lang, mode, profile, tz_offset)}]
         + trimmed_history
         + [{"role": "user", "content": message.text}]
     )
@@ -1351,7 +1575,7 @@ async def chat_with_ai(message: Message, state: FSMContext):
 
 
 async def main():
-    print("Бот запущен на локальной надежной памяти с выбором языка, режимов, фото, анкетой и меню!")
+    print("Бот запущен на локальной надежной памяти с профилем, ID, датой/временем, фото и анкетой!")
     await setup_bot_commands(bot)
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
