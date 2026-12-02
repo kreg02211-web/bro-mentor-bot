@@ -300,7 +300,7 @@ def get_user_datetime_info(tz_offset: int, lang: str = "ru") -> tuple[str, str, 
     else:
         weekdays = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
     return date_str, time_str, weekdays[now.weekday()]
-    def _redis_request(command_parts: list[str]):
+def _redis_request(command_parts: list[str]):
     if not UPSTASH_REDIS_REST_URL or not UPSTASH_REDIS_REST_TOKEN:
         return None
     req = urllib.request.Request(
