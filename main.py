@@ -849,7 +849,7 @@ async def send_safe_message(message: Message, text: str, reply_markup=None, pars
             await message.answer(chunk, reply_markup=kb, parse_mode=parse_mode)
         except Exception:
             await message.answer(chunk, reply_markup=kb, parse_mode=None)
-            def get_mode_selection_prompt(lang: str, user_name: str = "") -> str:
+def get_mode_selection_prompt(lang: str, user_name: str = "") -> str:
     if lang == "en":
         call_name = user_name if user_name else "bro"
         return (
