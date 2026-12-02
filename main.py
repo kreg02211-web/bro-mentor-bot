@@ -73,6 +73,15 @@ CHANNEL_URL = "https://t.me/bro_mentor_tg"
 VALID_MODES = ("support", "bro", "mentor")
 DEFAULT_MODE = "bro"
 
+VALID_NOTIF_FREQS = (0, 1, 2, 4)
+DEFAULT_NOTIF_FREQ = 1
+NOTIF_SLOTS = {
+    1: [(18, 0)],
+    2: [(13, 0), (19, 0)],
+    4: [(9, 30), (13, 30), (18, 0), (21, 30)],
+}
+MAX_SILENT_DAYS_FOR_NOTIF = 7
+
 STAR_PACKS = {
     "buy_100": {"requests": 100, "stars": 150, "label": "100 запросов — 150 ⭐️"},
     "buy_200": {"requests": 200, "stars": 250, "label": "200 запросов — 250 ⭐️"},
@@ -151,6 +160,26 @@ def get_post_onboarding_mode_keyboard(lang: str = "ru") -> InlineKeyboardMarkup:
     )
 
 
+def get_notifications_keyboard(lang: str = "ru") -> InlineKeyboardMarkup:
+    if lang == "en":
+        return InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="1x / day — 1st free (18:00)", callback_data="notif_freq_1")],
+                [InlineKeyboardButton(text="2x / day — 1st free, 2nd -1 req", callback_data="notif_freq_2")],
+                [InlineKeyboardButton(text="4x / day — 1st free, rest -1 req", callback_data="notif_freq_4")],
+                [InlineKeyboardButton(text="🔕 Turn off notifications", callback_data="notif_freq_0")],
+            ]
+        )
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="1 раз/день — 1-й бесплатно (18:00)", callback_data="notif_freq_1")],
+            [InlineKeyboardButton(text="2 раза/день — 1-й бесплатно, 2-й −1 запрос", callback_data="notif_freq_2")],
+            [InlineKeyboardButton(text="4 раза/день — 1-й бесплатно, остальные −1 запрос", callback_data="notif_freq_4")],
+            [InlineKeyboardButton(text="🔕 Отключить уведомления", callback_data="notif_freq_0")],
+        ]
+    )
+
+
 BUY_REQUESTS_KEYBOARD = InlineKeyboardMarkup(
     inline_keyboard=[
         [InlineKeyboardButton(text="100 🧾 — 150 ⭐️", callback_data="buy_100")],
@@ -221,7 +250,8 @@ def get_main_menu(lang: str = "ru") -> ReplyKeyboardMarkup:
             keyboard=[
                 [KeyboardButton(text="🌐 Language"), KeyboardButton(text="🎭 Modes")],
                 [KeyboardButton(text="👤 Profile"), KeyboardButton(text="🕒 Date / Time")],
-                [KeyboardButton(text="💳 Requests"), KeyboardButton(text="🧬 Survey")],
+                [KeyboardButton(text="🔔 Notifications"), KeyboardButton(text="💳 Requests")],
+                [KeyboardButton(text="🧬 Survey")],
             ],
             resize_keyboard=True,
             input_field_placeholder="Write to bro or pick a button...",
@@ -230,7 +260,8 @@ def get_main_menu(lang: str = "ru") -> ReplyKeyboardMarkup:
         keyboard=[
             [KeyboardButton(text="🌐 Язык"), KeyboardButton(text="🎭 Режимы")],
             [KeyboardButton(text="👤 Профиль"), KeyboardButton(text="🕒 Дата / время")],
-            [KeyboardButton(text="💳 Запросы"), KeyboardButton(text="🧬 Анкета")],
+            [KeyboardButton(text="🔔 Уведомления"), KeyboardButton(text="💳 Запросы")],
+            [KeyboardButton(text="🧬 Анкета")],
         ],
         resize_keyboard=True,
         input_field_placeholder="Напиши бро или выбери кнопку...",
@@ -244,6 +275,7 @@ async def setup_bot_commands(target_bot: Bot, chat_id: int | None = None, lang: 
             BotCommand(command="profile", description="Account info & chat reset"),
             BotCommand(command="survey", description="View or retake personal survey"),
             BotCommand(command="time", description="Current date, time & timezone"),
+            BotCommand(command="notifications", description="Daily check-in notifications"),
             BotCommand(command="lang", description="Change language"),
             BotCommand(command="mode", description="Change chat mode"),
         ]
@@ -253,6 +285,7 @@ async def setup_bot_commands(target_bot: Bot, chat_id: int | None = None, lang: 
             BotCommand(command="profile", description="Профиль, статистика и сброс чата"),
             BotCommand(command="survey", description="Моя анкета / пройти опрос заново"),
             BotCommand(command="time", description="Текущая дата, время и часовой пояс"),
+            BotCommand(command="notifications", description="Уведомления и частота пингов"),
             BotCommand(command="lang", description="Сменить язык"),
             BotCommand(command="mode", description="Сменить режим общения"),
         ]
@@ -280,6 +313,16 @@ def get_mode_label(mode: str, lang: str) -> str:
     }
     lang_map = labels["en"] if lang == "en" else labels["ru"]
     return lang_map.get(mode, lang_map[DEFAULT_MODE])
+
+
+def get_notif_freq_label(freq: int, lang: str) -> str:
+    if freq == 0:
+        return "Отключены 🔕" if lang == "ru" else "Off 🔕"
+    if freq == 1:
+        return "1 раз/день (18:00)" if lang == "ru" else "1x / day (18:00)"
+    if freq == 2:
+        return "2 раза/день (13:00, 19:00)" if lang == "ru" else "2x / day (13:00, 19:00)"
+    return "4 раза/день (09:30–21:30)" if lang == "ru" else "4x / day (09:30–21:30)"
 
 
 def get_today_str() -> str:
@@ -414,6 +457,7 @@ def sync_daily_quota(record: dict, today_str: str | None = None) -> tuple[dict, 
 
 def normalize_user_record(raw):
     today = get_today_str()
+    now_ts = time.time()
 
     if isinstance(raw, list):
         clean = [
@@ -425,6 +469,10 @@ def normalize_user_record(raw):
             "lang": "ru",
             "mode": DEFAULT_MODE,
             "tz_offset": DEFAULT_TZ_OFFSET,
+            "notif_freq": DEFAULT_NOTIF_FREQ,
+            "notif_date": "",
+            "notif_sent_count": 0,
+            "last_user_active_ts": now_ts,
             "profile": {},
             "welcome_bonus_given": True,
             "welcome_requests": WELCOME_REQUESTS,
@@ -450,6 +498,23 @@ def normalize_user_record(raw):
         tz_offset = raw.get("tz_offset", DEFAULT_TZ_OFFSET)
         if not isinstance(tz_offset, int) or not (-12 <= tz_offset <= 14):
             tz_offset = DEFAULT_TZ_OFFSET
+
+        notif_freq = raw.get("notif_freq", DEFAULT_NOTIF_FREQ)
+        if not isinstance(notif_freq, int) or notif_freq not in VALID_NOTIF_FREQS:
+            notif_freq = DEFAULT_NOTIF_FREQ
+
+        notif_date = raw.get("notif_date", "")
+        if not isinstance(notif_date, str):
+            notif_date = ""
+
+        notif_sent_count = raw.get("notif_sent_count", 0)
+        if not isinstance(notif_sent_count, int) or notif_sent_count < 0:
+            notif_sent_count = 0
+
+        last_user_active_ts = raw.get("last_user_active_ts")
+        if not isinstance(last_user_active_ts, (int, float)) or last_user_active_ts <= 0:
+            last_user_active_ts = now_ts
+
         profile = raw.get("profile", {})
         if not isinstance(profile, dict):
             profile = {}
@@ -493,6 +558,10 @@ def normalize_user_record(raw):
             "lang": lang,
             "mode": mode,
             "tz_offset": tz_offset,
+            "notif_freq": notif_freq,
+            "notif_date": notif_date,
+            "notif_sent_count": notif_sent_count,
+            "last_user_active_ts": float(last_user_active_ts),
             "profile": profile,
             "welcome_bonus_given": w_given,
             "welcome_requests": w_req,
@@ -509,6 +578,10 @@ def normalize_user_record(raw):
         "lang": "ru",
         "mode": DEFAULT_MODE,
         "tz_offset": DEFAULT_TZ_OFFSET,
+        "notif_freq": DEFAULT_NOTIF_FREQ,
+        "notif_date": "",
+        "notif_sent_count": 0,
+        "last_user_active_ts": now_ts,
         "profile": {},
         "welcome_bonus_given": True,
         "welcome_requests": WELCOME_REQUESTS,
@@ -535,12 +608,24 @@ def get_user_record(user_id):
         return synced
 
 
+def touch_user_activity(user_id):
+    with DB_LOCK:
+        db = load_db()
+        user_str = str(user_id)
+        current = normalize_user_record(db.get(user_str))
+        _assign_member_number_if_missing(db, user_str, current)
+        current["last_user_active_ts"] = time.time()
+        db[user_str] = current
+        save_db(db)
+
+
 def grant_first_start_bonus_if_needed(user_id) -> dict:
     with DB_LOCK:
         db = load_db()
         user_str = str(user_id)
         current = normalize_user_record(db.get(user_str))
         _assign_member_number_if_missing(db, user_str, current)
+        current["last_user_active_ts"] = time.time()
         if not current.get("welcome_bonus_given", False):
             current["welcome_bonus_given"] = True
             current["welcome_requests"] = WELCOME_REQUESTS
@@ -688,6 +773,19 @@ def set_user_tz(user_id, offset: int):
         save_db(db)
 
 
+def set_user_notif_freq(user_id, freq: int):
+    if freq not in VALID_NOTIF_FREQS:
+        freq = DEFAULT_NOTIF_FREQ
+    with DB_LOCK:
+        db = load_db()
+        user_str = str(user_id)
+        current = normalize_user_record(db.get(user_str))
+        _assign_member_number_if_missing(db, user_str, current)
+        current["notif_freq"] = freq
+        db[user_str] = current
+        save_db(db)
+
+
 def build_system_prompt(
     lang: str,
     mode: str = DEFAULT_MODE,
@@ -809,6 +907,7 @@ def build_system_prompt(
         ),
     }
     return base + profile_block + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
+
 
 ACTIVE_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
@@ -960,6 +1059,7 @@ async def process_survey_yes(callback: CallbackQuery, state: FSMContext):
 
 @dp.message(OnboardingSurvey.user_name, F.text)
 async def survey_step_user_name(message: Message, state: FSMContext):
+    touch_user_activity(message.from_user.id)
     lang = get_user_lang(message.from_user.id)
     await state.update_data(user_name=message.text.strip())
     await state.set_state(OnboardingSurvey.bot_name)
@@ -973,6 +1073,7 @@ async def survey_step_user_name(message: Message, state: FSMContext):
 
 @dp.message(OnboardingSurvey.bot_name, F.text)
 async def survey_step_bot_name(message: Message, state: FSMContext):
+    touch_user_activity(message.from_user.id)
     lang = get_user_lang(message.from_user.id)
     await state.update_data(bot_name=message.text.strip())
     await state.set_state(OnboardingSurvey.interests)
@@ -986,6 +1087,7 @@ async def survey_step_bot_name(message: Message, state: FSMContext):
 
 @dp.message(OnboardingSurvey.interests, F.text)
 async def survey_step_interests(message: Message, state: FSMContext):
+    touch_user_activity(message.from_user.id)
     lang = get_user_lang(message.from_user.id)
     await state.update_data(interests=message.text.strip())
     await state.set_state(OnboardingSurvey.problems)
@@ -1000,6 +1102,7 @@ async def survey_step_interests(message: Message, state: FSMContext):
 @dp.message(OnboardingSurvey.problems, F.text)
 async def survey_step_problems(message: Message, state: FSMContext):
     user_id = message.from_user.id
+    touch_user_activity(user_id)
     lang = get_user_lang(user_id)
 
     data = await state.get_data()
@@ -1140,6 +1243,7 @@ def _is_survey_trigger(text: str | None) -> bool:
 
 @dp.message(F.text.func(_is_survey_trigger))
 async def cmd_survey(message: Message, state: FSMContext):
+    touch_user_activity(message.from_user.id)
     await _send_survey_card(message, state)
 
 
@@ -1152,6 +1256,7 @@ def _build_profile_overview(user_id: int, rec: dict) -> tuple[str, InlineKeyboar
     messages_left = get_total_messages_left(rec)
     paid_left = max(0, rec.get("requests_balance", 0))
     tz_offset = rec.get("tz_offset", DEFAULT_TZ_OFFSET)
+    notif_label = get_notif_freq_label(rec.get("notif_freq", DEFAULT_NOTIF_FREQ), lang)
     lang_label = "English 🇬🇧" if lang == "en" else "Русский 🇷🇺"
     mode_label = get_mode_label(mode, lang)
     msg_count = len(history)
@@ -1175,6 +1280,7 @@ def _build_profile_overview(user_id: int, rec: dict) -> tuple[str, InlineKeyboar
             f"🌐 Language: <b>{lang_label}</b>\n"
             f"🎭 Mode: <b>{mode_label}</b>\n"
             f"🕒 Timezone: <b>{format_tz_offset(tz_offset)}</b>\n"
+            f"🔔 Notifications: <b>{notif_label}</b>\n"
             f"🧬 Survey in memory: <b>{survey_status}</b>\n"
             f"💬 Messages left: <b>{messages_left}</b> (purchased: <b>{paid_left}</b>)\n"
             f"🧠 Saved messages in memory: <b>{msg_count}/{MAX_HISTORY}</b>"
@@ -1187,6 +1293,7 @@ def _build_profile_overview(user_id: int, rec: dict) -> tuple[str, InlineKeyboar
             f"🌐 Язык: <b>{lang_label}</b>\n"
             f"🎭 Режим: <b>{mode_label}</b>\n"
             f"🕒 Часовой пояс: <b>{format_tz_offset(tz_offset)}</b>\n"
+            f"🔔 Уведомления: <b>{notif_label}</b>\n"
             f"🧬 Анкета в памяти: <b>{survey_status}</b>\n"
             f"💬 Осталось сообщений: <b>{messages_left}</b> (купленных: <b>{paid_left}</b>)\n"
             f"🧠 Сообщений в памяти: <b>{msg_count}/{MAX_HISTORY}</b>"
@@ -1198,6 +1305,7 @@ def _build_profile_overview(user_id: int, rec: dict) -> tuple[str, InlineKeyboar
 async def cmd_profile(message: Message, state: FSMContext):
     await state.clear()
     user_id = message.from_user.id
+    touch_user_activity(user_id)
     rec = get_user_record(user_id)
     text, reset_kb = _build_profile_overview(user_id, rec)
     await message.answer(text, reply_markup=reset_kb, parse_mode="HTML")
@@ -1247,6 +1355,77 @@ async def cmd_reset(message: Message, state: FSMContext):
         call_name = f", {user_name}" if user_name else ", бро"
         text = f"История чата очищена{call_name} (анкета в памяти сохранена, ничего не забыл). 🌑"
     await message.answer(text, reply_markup=get_main_menu(lang))
+
+
+def _build_notifications_text(rec: dict) -> str:
+    lang = rec.get("lang", "ru")
+    freq = rec.get("notif_freq", DEFAULT_NOTIF_FREQ)
+    tz_offset = rec.get("tz_offset", DEFAULT_TZ_OFFSET)
+    messages_left = get_total_messages_left(rec)
+    current_label = get_notif_freq_label(freq, lang)
+
+    if lang == "en":
+        return (
+            f"<b>🔔 Check-in Notifications</b>\n\n"
+            f"Current setting: <b>{current_label}</b>\n"
+            f"Timezone: <b>{format_tz_offset(tz_offset)}</b> | Messages left: <b>{messages_left}</b>\n\n"
+            f"How it works:\n"
+            f"• <b>1st notification each day is ALWAYS free</b> (0 requests spent)\n"
+            f"• Every extra notification in that same day costs <b>1 request</b> from your balance\n"
+            f"• Schedule (local time): <b>1x</b> = 18:00, <b>2x</b> = 13:00 & 19:00, <b>4x</b> = 09:30, 13:30, 18:00 & 21:30\n"
+            f"• Messages are generated dynamically from your recent chat context."
+        )
+
+    return (
+        f"<b>🔔 Уведомления от бро</b>\n\n"
+        f"Сейчас выбрано: <b>{current_label}</b>\n"
+        f"Часовой пояс: <b>{format_tz_offset(tz_offset)}</b> | Осталось сообщений: <b>{messages_left}</b>\n\n"
+        f"Как работает:\n"
+        f"• <b>1-е уведомление за день — всегда бесплатное</b> (0 запросов)\n"
+        f"• Каждое следующее за этот же день списывает <b>1 запрос</b> с баланса\n"
+        f"• Время по твоему поясу: <b>1 раз</b> — 18:00, <b>2 раза</b> — 13:00 и 19:00, <b>4 раза</b> — 09:30, 13:30, 18:00 и 21:30\n"
+        f"• Текст пишется каждый раз живым и по контексту ваших недавних сообщений."
+    )
+
+
+@dp.message(F.text.in_({"/notifications", "🔔 Уведомления", "🔔 Notifications"}))
+async def cmd_notifications(message: Message):
+    user_id = message.from_user.id
+    touch_user_activity(user_id)
+    rec = get_user_record(user_id)
+    lang = rec.get("lang", "ru")
+    await message.answer(
+        _build_notifications_text(rec),
+        reply_markup=get_notifications_keyboard(lang),
+        parse_mode="HTML",
+    )
+
+
+@dp.callback_query(F.data.in_({"notif_freq_0", "notif_freq_1", "notif_freq_2", "notif_freq_4"}))
+async def process_notif_freq_callback(callback: CallbackQuery):
+    freq_map = {
+        "notif_freq_0": 0,
+        "notif_freq_1": 1,
+        "notif_freq_2": 2,
+        "notif_freq_4": 4,
+    }
+    new_freq = freq_map[callback.data]
+    user_id = callback.from_user.id
+    set_user_notif_freq(user_id, new_freq)
+    rec = get_user_record(user_id)
+    lang = rec.get("lang", "ru")
+    label = get_notif_freq_label(new_freq, lang)
+
+    toast = f"Уведомления: {label}" if lang == "ru" else f"Notifications: {label}"
+    await callback.answer(toast)
+    try:
+        await callback.message.edit_text(
+            _build_notifications_text(rec),
+            reply_markup=get_notifications_keyboard(lang),
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
 
 
 @dp.message(F.text.in_({"/time", "🕒 Дата / время", "🕒 Date / Time"}))
@@ -1448,9 +1627,149 @@ async def process_mode_callback(callback: CallbackQuery):
     await callback.message.edit_text(confirm_text, parse_mode="HTML")
 
 
+def _build_checkin_prompt(lang: str, mode: str, profile: dict, history: list[dict], slot_idx: int) -> list[dict]:
+    profile = profile or {}
+    user_name = (profile.get("user_name") or "").strip()
+    bot_name = (profile.get("bot_name") or "").strip()
+    interests = (profile.get("interests") or "").strip()
+    problems = (profile.get("problems") or "").strip()
+    recent_lines = []
+    for msg in history[-6:]:
+        role_label = "User" if msg.get("role") == "user" else "Bro"
+        txt = (msg.get("content") or "").strip()
+        if txt:
+            recent_lines.append(f"{role_label}: {txt[:220]}")
+    context_snippet = "\n".join(recent_lines) if recent_lines else "No recent messages yet."
+
+    if lang == "en":
+        b_name = bot_name if bot_name else "Gauter"
+        u_hint = f"Call the user '{user_name}' naturally if it fits." if user_name else ""
+        extra_info = f"Interests: {interests}. Goals/struggles: {problems}." if (interests or problems) else ""
+        sys_txt = (
+            f"You are {b_name}, an older bro and real mentor reaching out first as a natural check-in (#{slot_idx + 1} today). "
+            f"Mode: {mode}. {u_hint} {extra_info} "
+            "Write 2-3 short, punchy, human sentences tailored specifically to the recent chat context below so every day feels fresh and alive. "
+            "Do NOT mention current date, time, day of week, or time of day. No markdown asterisks (**), no lists, no robotic phrasing."
+        )
+        user_txt = f"Recent chat context:\n{context_snippet}\n\nWrite a natural check-in message to re-engage the user."
+    else:
+        b_name = bot_name if bot_name else "Гаутер"
+        u_hint = f"Обращайся к пользователю «{user_name}», если это звучит живо." if user_name else ""
+        extra_info = f"Увлечения: {interests}. Цели/проблемы: {problems}." if (interests or problems) else ""
+        sys_txt = (
+            f"Ты — {b_name}, старший кореш и бро, который сам пишет первым как живое напоминание-крючок (#{slot_idx + 1} за сегодня). "
+            f"Режим: {mode}. {u_hint} {extra_info} "
+            "Напиши 2-3 коротких живых предложения по делу и строго по свежему контексту переписки ниже, чтобы каждый день сообщение было разным и цепляющим. "
+            "НЕ упоминай текущую дату, время, день недели или время суток. Без звёздочек (**), без списков и без сухого ИИ-тона."
+        )
+        user_txt = f"Недавний контекст чата:\n{context_snippet}\n\nНапиши живое сообщение, чтобы зацепить и вернуть в диалог."
+
+    return [{"role": "system", "content": sys_txt}, {"role": "user", "content": user_txt}]
+
+
+async def _notification_worker():
+    while True:
+        await asyncio.sleep(60)
+        try:
+            now_utc = datetime.now(timezone.utc)
+            with DB_LOCK:
+                db = load_db()
+                user_items = list(db.items())
+
+            for user_str, raw in user_items:
+                if user_str == "__meta__" or not user_str.isdigit():
+                    continue
+                user_id = int(user_str)
+                rec = normalize_user_record(raw)
+                freq = rec.get("notif_freq", DEFAULT_NOTIF_FREQ)
+                if freq <= 0:
+                    continue
+
+                last_active = rec.get("last_user_active_ts", 0.0)
+                if (now_utc.timestamp() - last_active) > MAX_SILENT_DAYS_FOR_NOTIF * 86400:
+                    continue
+
+                tz_offset = rec.get("tz_offset", DEFAULT_TZ_OFFSET)
+                local_now = now_utc + timedelta(hours=tz_offset)
+                local_date_str = local_now.strftime("%Y-%m-%d")
+
+                slots = NOTIF_SLOTS.get(freq, NOTIF_SLOTS[1])
+                due_slot_index = None
+                for idx, (target_h, target_m) in enumerate(slots):
+                    slot_dt = local_now.replace(hour=target_h, minute=target_m, second=0, microsecond=0)
+                    diff_sec = (local_now - slot_dt).total_seconds()
+                    if 0 <= diff_sec < 120:
+                        due_slot_index = idx
+                        break
+
+                if due_slot_index is None:
+                    continue
+
+                with DB_LOCK:
+                    db = load_db()
+                    current = normalize_user_record(db.get(user_str))
+                    current, _ = sync_daily_quota(current, get_today_str())
+                    if current.get("notif_date") != local_date_str:
+                        current["notif_date"] = local_date_str
+                        current["notif_sent_count"] = 0
+                    sent_today = current.get("notif_sent_count", 0)
+                    if due_slot_index < sent_today or sent_today >= freq:
+                        db[user_str] = current
+                        save_db(db)
+                        continue
+
+                    is_paid_slot = due_slot_index >= 1
+                    if is_paid_slot:
+                        w_left = current.get("welcome_requests", 0)
+                        d_left = current.get("daily_requests", 0)
+                        p_left = current.get("requests_balance", 0)
+                        if w_left > 0:
+                            w_left -= 1
+                            if w_left == 0 and current.get("last_daily_date") is None:
+                                current["last_daily_date"] = get_today_str()
+                        elif d_left > 0:
+                            d_left -= 1
+                        elif p_left > 0:
+                            p_left -= 1
+                        else:
+                            db[user_str] = current
+                            save_db(db)
+                            continue
+                        current["welcome_requests"] = w_left
+                        current["daily_requests"] = d_left
+                        current["requests_balance"] = p_left
+
+                    current["notif_sent_count"] = due_slot_index + 1
+                    db[user_str] = current
+                    save_db(db)
+
+                lang = rec.get("lang", "ru")
+                mode = rec.get("mode", DEFAULT_MODE)
+                profile = rec.get("profile") or {}
+                history = rec.get("history") or []
+                try:
+                    msgs = _build_checkin_prompt(lang, mode, profile, history, due_slot_index)
+                    ping_text = await asyncio.to_thread(
+                        call_groq_with_retry,
+                        ACTIVE_MODEL,
+                        msgs,
+                        512,
+                        0.7,
+                    )
+                    if is_paid_slot:
+                        left_now = get_total_messages_left(get_user_record(user_id))
+                        ping_text = append_messages_footer(ping_text, left_now, lang)
+                    await bot.send_message(user_id, ping_text, parse_mode="HTML")
+                except Exception as send_err:
+                    print(f"⚠️ Не удалось отправить уведомление пользователю {user_id}: {send_err}")
+        except Exception as loop_err:
+            print(f"⚠️ Ошибка в фоновом воркере уведомлений: {loop_err}")
+
+
 @dp.message(F.photo)
 async def chat_with_photo(message: Message):
     user_id = message.from_user.id
+    touch_user_activity(user_id)
     rec = get_user_record(user_id)
     lang = rec.get("lang", "ru")
     mode = rec.get("mode", DEFAULT_MODE)
@@ -1524,10 +1843,12 @@ async def chat_with_photo(message: Message):
 @dp.message(F.text)
 async def chat_with_ai(message: Message, state: FSMContext):
     if _is_survey_trigger(message.text):
+        touch_user_activity(message.from_user.id)
         await _send_survey_card(message, state)
         return
 
     user_id = message.from_user.id
+    touch_user_activity(user_id)
     rec = get_user_record(user_id)
     lang = rec.get("lang", "ru")
     mode = rec.get("mode", DEFAULT_MODE)
@@ -1575,8 +1896,9 @@ async def chat_with_ai(message: Message, state: FSMContext):
 
 
 async def main():
-    print("Бот запущен на локальной надежной памяти с профилем, ID, датой/временем, фото и анкетой!")
+    print("Бот запущен с профилем, ID, датой/временем, уведомлениями, фото и анкетой!")
     await setup_bot_commands(bot)
+    asyncio.create_task(_notification_worker())
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
 
