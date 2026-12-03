@@ -1854,7 +1854,7 @@ async def chat_with_photo(message: Message):
             }
         ]
 
-       reply = await asyncio.to_thread(
+        reply = await asyncio.to_thread(
             call_groq_with_retry,
             ACTIVE_MODEL,
             messages_payload,
