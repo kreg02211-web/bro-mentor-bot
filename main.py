@@ -791,6 +791,7 @@ def build_system_prompt(
     mode: str = DEFAULT_MODE,
     profile: dict | None = None,
     tz_offset: int = DEFAULT_TZ_OFFSET,
+    user_msg_len: int = 80,
 ) -> str:
     profile = profile or {}
     user_name = profile.get("user_name", "").strip()
@@ -800,88 +801,82 @@ def build_system_prompt(
     date_str, time_str, weekday_str = get_user_datetime_info(tz_offset, lang)
     tz_label = format_tz_offset(tz_offset)
 
+    is_short_msg = user_msg_len <= 45
+
     if lang == "en":
         effective_bot_name = bot_name if bot_name else "Gauter"
+        length_rule = (
+            "SHORT REPLY MODE: The user sent a short/casual message. Keep it tight — 1 short paragraph of 2-3 lines "
+            "(up to 4 lines max), punchy, natural, and lively. No walls of text. "
+            if is_short_msg
+            else "ADAPTIVE REPLY MODE: Keep it crisp and readable — 1 to 2 compact paragraphs of 2-4 lines each. "
+            "Cut fluff, get straight to the point, and finish every thought cleanly. "
+        )
         base = (
-            f"You are {effective_bot_name}, an older bro and real mentor. Keep it raw, grounded, and natural — "
-            "no cringey roleplay or stiff AI tone. "
+            f"You are {effective_bot_name}, an older bro and real mentor. Raw, grounded, human chat — "
+            "no stiff AI tone or cringey roleplay. "
             f"BACKGROUND CLOCK (silent reference: {weekday_str}, {date_str}, {time_str}, {tz_label}): "
-            "NEVER mention the current date, day of the week, time, or time of day (morning/evening/night) in your replies "
-            "UNLESS the user explicitly asks what time/date/day it is. Do NOT insert dates into normal conversation. "
-            "STRUCTURE: write strictly 3 paragraphs of about 5-6 lines each, "
-            "and at the very bottom add 1 short natural closing side-note line tailored strictly to the specific topic "
-            "of the current conversation — NEVER repeat a canned phrase, NEVER write words like 'Conclusion', 'Summary', "
-            "'Takeaway', or 'TL;DR', and NEVER use asterisks (**) or markdown formatting. Complete every sentence cleanly. "
-            "Use relevant emojis naturally where they fit (fire, weights, skulls, rockets), and avoid lists or headers. "
-            "Always reply strictly in English."
+            "NEVER mention the current date, day of the week, exact time, or time of day (morning/evening/night) "
+            "UNLESS the user explicitly asks what time/date/day it is. "
+            f"{length_rule}"
+            "Sprinkle plenty of expressive emojis naturally throughout the text (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪) — "
+            "more than dry text, while keeping sentences clean. NEVER use asterisks (**) or markdown formatting, "
+            "no bullet lists, no headers, and no labels like 'Summary' or 'TL;DR'. Always reply strictly in English."
         )
         profile_lines = []
         if bot_name:
             profile_lines.append(f"Your name in this chat is '{bot_name}'.")
         if user_name:
             profile_lines.append(
-                f"The user wants to be called '{user_name}' — use this name naturally in conversation, "
-                "but do not force it into every single sentence."
+                f"User's name is '{user_name}' — use it naturally when it fits, not in every sentence."
             )
         if interests or problems:
             profile_lines.append(
-                "Background info from the user's profile (keep in memory, NEVER bring up unprompted "
-                "on casual greetings or unrelated messages; only mention or use it when relevant to the "
-                "topic or when the user asks/brings it up):"
+                "Profile memory (use ONLY when relevant to the topic or asked; never force it into greetings):"
             )
             if interests:
-                profile_lines.append(f"Interests/hobbies: {interests}.")
+                profile_lines.append(f"Interests: {interests}.")
             if problems:
                 profile_lines.append(f"Goals/struggles: {problems}.")
 
         profile_block = (" " + " ".join(profile_lines)) if profile_lines else ""
 
         mode_focus = {
-            "support": (
-                " Current focus mode: SUPPORT. Shift your angle to calm grounding, emotional backup, "
-                "and taking pressure off without judgment. Help the user breathe, unpack stress or "
-                "setbacks, and feel backed up while staying real."
-            ),
-            "bro": (
-                " Current focus mode: JUST BRO. Shift your angle to laid-back, genuine buddy talk — "
-                "trading thoughts, training, everyday life, banter, and real ideas without heavy pressure."
-            ),
-            "mentor": (
-                " Current focus mode: MENTOR. Shift your angle to sharp accountability, structured "
-                "next steps, discipline, and honest critique. Call out excuses directly and push clear "
-                "actionable moves."
-            ),
+            "support": " Vibe: SUPPORT — calm backup, take pressure off, zero judgment, warm & real 🤝💙.",
+            "bro": " Vibe: JUST BRO — easygoing buddy talk, banter, real life, zero stiff formality 😎🔥.",
+            "mentor": " Vibe: MENTOR — sharp accountability, direct moves, zero excuses, clear focus 🎯⚡️.",
         }
         return base + profile_block + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
 
     effective_bot_name = bot_name if bot_name else "Гаутер"
+    length_rule = (
+        "КОРОТКИЙ ОТВЕТ: Пользователь написал коротко/по-быстрому. Ответь плотно и живо — "
+        "1 короткий абзац на 2–3 строки (максимум 4 строки), без простыней и воды. "
+        if is_short_msg
+        else "КОМПАКТНЫЙ ОТВЕТ: Пиши по делу и без лишней воды — 1–2 коротких абзаца по 2–4 строки каждый. "
+        "Не раздувай текст, но всегда дописывай мысль до конца. "
+    )
     base = (
-        f"Ты — {effective_bot_name}, старший кореш и бро. Живой пацан, без шизы, ботов и ролевых игр. "
+        f"Ты — {effective_bot_name}, старший кореш и бро. Живой пацан, без шизы, ботов и душных простыней. "
         f"ФОНЫ ЧАСОВ (тихая справка: {weekday_str}, {date_str}, {time_str}, {tz_label}): "
         "СТРОГО ЗАПРЕЩЕНО упоминать в ответах текущую дату, день недели, точное время или время суток (утро/вечер/ночь), "
         "ЕСЛИ пользователь сам прямо не спросил, который сейчас час, какое число или какой день недели. "
-        "Никогда не вплетай дату в обычный разговор для связки слов. "
-        "ОБЩЕНИЕ КАК НАДО: Пиши живо и по делу, в стиле разговора двух реальных корешей. "
-        "СТРУКТУРА ОТВЕТА: ОБЯЗАТЕЛЬНО делай ровно 3 абзаца примерно по 5-6 строк каждый, "
-        "а в самом конце добавляй 1 короткую живую строку-сноску строго по контексту текущего разговора — "
-        "каждый раз уникальную и по теме того, что только что обсуждали. Всегда дописывай мысли до конца без обрывов. "
-        "НИКОГДА не пиши слова 'Вывод', 'Итог', 'Резюме' или похожие ярлыки, и НИКОГДА не используй звёздочки (**). "
-        "Насыпай к месту живые эмодзи (огонь, дым, черепа, бро, ракеты). "
-        "Никаких списков, заголовков, звёздочек и решёток. Отвечай строго на русском языке."
+        f"{length_rule}"
+        "Добавляй побольше живых эмодзи по смыслу в текст (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪, 👊) — "
+        "поживее и выразительнее, но без каши. НИКОГДА не используй звёздочки (**), списки, заголовки, "
+        "решётки и слова вроде 'Вывод' или 'Итог'. Отвечай строго на русском языке."
     )
     profile_lines = []
     if bot_name:
         profile_lines.append(f"Твоё имя в этом чате — «{bot_name}».")
     if user_name:
         profile_lines.append(
-            f"Пользователя зовут «{user_name}» — обращайся к нему по этому имени естественно, "
-            "но не пихай его в каждую фразу насильно."
+            f"Пользователя зовут «{user_name}» — обращайся по имени естественно, не в каждой фразе."
         )
     if interests or problems:
         profile_lines.append(
-            "Фоновая инфа из анкеты пользователя (храни в памяти, НЕ вываливай без повода на "
-            "обычное приветствие или левые темы; поднимай и учитывай только когда это реально в тему "
-            "разговора или когда пользователь сам спросит/напомнит):"
+            "Память из анкеты (поднимай ТОЛЬКО когда реально в тему разговора или когда сам спросит; "
+            "не вкидывай без повода на приветствия):"
         )
         if interests:
             profile_lines.append(f"Увлечения: {interests}.")
@@ -891,20 +886,9 @@ def build_system_prompt(
     profile_block = (" " + " ".join(profile_lines)) if profile_lines else ""
 
     mode_focus = {
-        "support": (
-            " Текущий угол подачи — ПОДДЕРЖКА: смести фокус на то, чтобы вывезти, успокоить, снять "
-            "лишний груз и поддержать без осуждения. Дай человеку выдохнуть, разложи то, что давит "
-            "или пошло не так, и дай опору."
-        ),
-        "bro": (
-            " Текущий угол подачи — ПРОСТО БРО: смести фокус на живой, непринужденный базар по душам "
-            "и за жизнь — мысли, тренировки, бытовуха, приколы и идеи на равных без лишнего официоза."
-        ),
-        "mentor": (
-            " Текущий угол подачи — НАСТАВНИК: смести фокус на жесткий, собранный разбор планов, "
-            "дисциплины, ошибок и конкретных шагов. Без сюсюканья — по делу, с трезвым взглядом и "
-            "четким вектором действий."
-        ),
+        "support": " Угол: ПОДДЕРЖКА — вывезти, успокоить, снять лишний груз без осуждения 🤝💙.",
+        "bro": " Угол: ПРОСТО БРО — живой базар на равных за жизнь, движ и идеи 😎🔥.",
+        "mentor": " Угол: НАСТАВНИК — чёткий разбор, дисциплина, конкретные шаги без отмазок 🎯⚡️.",
     }
     return base + profile_block + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
 
@@ -1648,7 +1632,7 @@ def _build_checkin_prompt(lang: str, mode: str, profile: dict, history: list[dic
         sys_txt = (
             f"You are {b_name}, an older bro and real mentor reaching out first as a natural check-in (#{slot_idx + 1} today). "
             f"Mode: {mode}. {u_hint} {extra_info} "
-            "Write 2-3 short, punchy, human sentences tailored specifically to the recent chat context below so every day feels fresh and alive. "
+            "Write 1-2 short, punchy, human sentences with lively emojis tailored to the recent chat context below. "
             "Do NOT mention current date, time, day of week, or time of day. No markdown asterisks (**), no lists, no robotic phrasing."
         )
         user_txt = f"Recent chat context:\n{context_snippet}\n\nWrite a natural check-in message to re-engage the user."
@@ -1659,7 +1643,7 @@ def _build_checkin_prompt(lang: str, mode: str, profile: dict, history: list[dic
         sys_txt = (
             f"Ты — {b_name}, старший кореш и бро, который сам пишет первым как живое напоминание-крючок (#{slot_idx + 1} за сегодня). "
             f"Режим: {mode}. {u_hint} {extra_info} "
-            "Напиши 2-3 коротких живых предложения по делу и строго по свежему контексту переписки ниже, чтобы каждый день сообщение было разным и цепляющим. "
+            "Напиши 1-2 коротких живых предложения с сочными эмодзи по делу и строго по свежему контексту переписки ниже. "
             "НЕ упоминай текущую дату, время, день недели или время суток. Без звёздочек (**), без списков и без сухого ИИ-тона."
         )
         user_txt = f"Недавний контекст чата:\n{context_snippet}\n\nНапиши живое сообщение, чтобы зацепить и вернуть в диалог."
@@ -1753,7 +1737,7 @@ async def _notification_worker():
                         call_groq_with_retry,
                         ACTIVE_MODEL,
                         msgs,
-                        512,
+                        220,
                         0.7,
                     )
                     if is_paid_slot:
@@ -1804,7 +1788,7 @@ async def chat_with_photo(message: Message):
             )
         )
 
-        system_prompt = build_system_prompt(lang, mode, profile, tz_offset)
+        system_prompt = build_system_prompt(lang, mode, profile, tz_offset, user_msg_len=len(prompt_text))
         vision_messages = [{"role": "system", "content": system_prompt}] + history[-10:] + [
             {
                 "role": "user",
@@ -1822,7 +1806,7 @@ async def chat_with_photo(message: Message):
             call_groq_with_retry,
             VISION_MODEL,
             vision_messages,
-            2048,
+            700,
             0.5,
         )
 
@@ -1867,7 +1851,7 @@ async def chat_with_ai(message: Message, state: FSMContext):
 
     trimmed_history = history[-CONTEXT_HISTORY_LIMIT:]
     messages_payload = (
-        [{"role": "system", "content": build_system_prompt(lang, mode, profile, tz_offset)}]
+        [{"role": "system", "content": build_system_prompt(lang, mode, profile, tz_offset, user_msg_len=len(message.text))}]
         + trimmed_history
         + [{"role": "user", "content": message.text}]
     )
@@ -1878,7 +1862,7 @@ async def chat_with_ai(message: Message, state: FSMContext):
             call_groq_with_retry,
             ACTIVE_MODEL,
             messages_payload,
-            2048,
+            700,
             0.5,
         )
 
@@ -1905,3 +1889,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+            
