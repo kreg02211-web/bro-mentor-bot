@@ -801,23 +801,23 @@ def build_system_prompt(
     date_str, time_str, weekday_str = get_user_datetime_info(tz_offset, lang)
     tz_label = format_tz_offset(tz_offset)
 
-    is_short_msg = user_msg_len <= 80
+    is_short_msg = user_msg_len <= 40
 
     if lang == "en":
         effective_bot_name = bot_name if bot_name else "Gauter"
         length_rule = (
-            "LENGTH: Reply in 1-2 short natural sentences (like a quick Telegram text). "
+            "FORMAT: The user sent a very short greeting/message. Reply in 1-2 short natural sentences. "
             if is_short_msg
-            else "LENGTH: Reply in ONE short paragraph of 3-4 punchy sentences (about 250-350 chars total). "
-            "No essays, no multi-paragraph lectures. "
+            else "FORMAT: Write 3 paragraphs, each 3-5 lines long. Keep each paragraph focused, natural, "
+            "and punchy, with smooth flow and zero walls of text. "
         )
         base = (
-            f"You are {effective_bot_name}, a real older bro texting in Telegram. "
+            f"You are {effective_bot_name}, an older bro and real mentor texting in Telegram. "
             "Read carefully who did what in the user's message so you never mix up details. "
             "Write like a real guy texting a friend — zero cringe quotes, zero robotic therapy/fitness clichés. "
             f"Silent clock: {weekday_str}, {date_str}, {time_str}, {tz_label} (NEVER mention date/time unless directly asked). "
             f"{length_rule}"
-            "Use 2-4 natural emojis (🔥, 😎, 🤙, 💀, 🧠, 🚀, 💪). "
+            "Use lively emojis naturally throughout the text (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪, 👊). "
             "No markdown (**), no lists, no headers. Reply strictly in English."
         )
         profile_lines = []
@@ -837,6 +837,40 @@ def build_system_prompt(
             "mentor": " Angle: MENTOR — direct, sharp, no excuses, clear move 🎯⚡️.",
         }
         return base + (" " + " ".join(profile_lines) if profile_lines else "") + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
+
+    effective_bot_name = bot_name if bot_name else "Гаутер"
+    length_rule = (
+        "ФОРМАТ: Пользователь кинул совсем короткую фразу — ответь в 1–2 живых предложения. "
+        if is_short_msg
+        else "ФОРМАТ: Ровно 3 абзаца по 3–5 строк каждый. Пиши плотно, живо и по делу — "
+        "не делай ни куцых обрубков на 6 строк всего, ни огромных портянок, дописывай мысль до конца. "
+    )
+    base = (
+        f"Ты — {effective_bot_name}, старший кореш и бро в Telegram. "
+        "Внимательно читай, о ком пишет пользователь (не путай самого юзера и его друзей). "
+        "Пиши простым, живым языком без душного канцелярита и без кривых кавычек вокруг слов. "
+        f"Тихая справка: {weekday_str}, {date_str}, {time_str}, {tz_label} (НЕ упоминай дату и время, если не спросили прямо). "
+        f"{length_rule}"
+        "Насыпай живые эмодзи по смыслу в каждый абзац (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪, 👊). "
+        "Без звёздочек (**), списков и заголовков. Строго на русском."
+    )
+    profile_lines = []
+    if bot_name:
+        profile_lines.append(f"Твоё имя: «{bot_name}».")
+    if user_name:
+        profile_lines.append(f"Имя юзера: «{user_name}» (обращайся естественно, не в каждой фразе).")
+    if interests or problems:
+        profile_lines.append("Анкета (только когда реально в тему или спросят):")
+        if interests:
+            profile_lines.append(f"Увлечения: {interests}.")
+        if problems:
+            profile_lines.append(f"Цели/проблемы: {problems}.")
+    mode_focus = {
+        "support": " Угол: ПОДДЕРЖКА — вывезти, снять груз, поддержать по-человечески 🤝💙.",
+        "bro": " Угол: ПРОСТО БРО — живой базар на равных, движ и идеи 😎🔥.",
+        "mentor": " Угол: НАСТАВНИК — чётко, по делу, без отмазок и лишних соплей 🎯⚡️.",
+    }
+    return base + (" " + " ".join(profile_lines) if profile_lines else "") + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
 
     effective_bot_name = bot_name if bot_name else "Гаутер"
     length_rule = (
@@ -1842,14 +1876,13 @@ async def chat_with_ai(message: Message, state: FSMContext):
 
     await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")
     try:
-        reply = await asyncio.to_thread(
+       reply = await asyncio.to_thread(
             call_groq_with_retry,
             ACTIVE_MODEL,
             messages_payload,
-            260,
+            700,
             0.65,
         )
-
         _, left_after = consume_one_message(user_id)
 
         history.append({"role": "user", "content": message.text})
