@@ -1874,27 +1874,27 @@ async def chat_with_ai(message: Message, state: FSMContext):
         + [{"role": "user", "content": message.text}]
     )
 
-    await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")
+   await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")
     try:
-       reply = await asyncio.to_thread(
+        reply = await asyncio.to_thread(
             call_groq_with_retry,
             ACTIVE_MODEL,
             messages_payload,
             700,
             0.65,
-       )
-        _, left_after = consume_one_message(user_id)
+        )
+
+        _, left_after = await asyncio.to_thread(consume_one_message, user_id)
 
         history.append({"role": "user", "content": message.text})
         history.append({"role": "assistant", "content": reply})
         history = history[-MAX_HISTORY:]
-        save_history(user_id, history)
+        await asyncio.to_thread(save_history, user_id, history)
 
         final_reply = append_messages_footer(reply, left_after, lang)
         await send_safe_message(message, final_reply, reply_markup=get_main_menu(lang), parse_mode="HTML")
     except Exception as e:
         await send_safe_message(message, f"Ошибка: {e}", reply_markup=get_main_menu(lang), parse_mode=None)
-
 
 async def main():
     print("Бот запущен с профилем, ID, датой/временем, уведомлениями, фото и анкетой!")
