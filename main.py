@@ -1838,13 +1838,13 @@ async def _notification_worker():
                 history = rec.get("history") or []
         try:
                 msgs = _build_checkin_prompt(lang, mode, profile, history, due_slot_index)
-                  reply = await asyncio.to_thread(
-                      call_groq_with_retry,
-                      ACTIVE_MODEL,
-                      messages_payload,
-                      260,
-                      0.65,
-                  )
+                reply = await asyncio.to_thread(
+                    call_groq_with_retry,
+                    ACTIVE_MODEL,
+                    messages_payload,
+                    260,
+                    0.65,
+                )
                     if is_paid_slot:
                         left_now = get_total_messages_left(get_user_record(user_id))
                         ping_text = append_messages_footer(ping_text, left_now, lang)
