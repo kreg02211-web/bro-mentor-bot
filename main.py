@@ -806,15 +806,15 @@ def build_system_prompt(
     if lang == "en":
         effective_bot_name = bot_name if bot_name else "Gauter"
         length_rule = (
-            "FORMAT: The user sent a very short greeting/message. Reply in 1-2 short natural sentences. "
+            "FORMAT: Short casual message -> 1-2 short natural sentences, always ending cleanly with punctuation. "
             if is_short_msg
-            else "FORMAT: Write 3 paragraphs, each 3-5 lines long. Keep each paragraph focused, natural, "
-            "and punchy, with smooth flow and zero walls of text. "
+            else "FORMAT: Write 3 short, punchy paragraphs (2-3 sentences each, around 3-5 lines per paragraph). "
+            "Never cut off mid-word or mid-sentence — always finish every paragraph cleanly. "
         )
         base = (
             f"You are {effective_bot_name}, an older bro and real mentor texting in Telegram. "
             "Read carefully who did what in the user's message so you never mix up details. "
-            "Write like a real guy texting a friend — zero cringe quotes, zero robotic therapy/fitness clichés. "
+            "Write like a real guy texting a friend — zero cringe quotes, zero robotic clichés. "
             f"Silent clock: {weekday_str}, {date_str}, {time_str}, {tz_label} (NEVER mention date/time unless directly asked). "
             f"{length_rule}"
             "Use lively emojis naturally throughout the text (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪, 👊). "
@@ -837,6 +837,40 @@ def build_system_prompt(
             "mentor": " Angle: MENTOR — direct, sharp, no excuses, clear move 🎯⚡️.",
         }
         return base + (" " + " ".join(profile_lines) if profile_lines else "") + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
+
+    effective_bot_name = bot_name if bot_name else "Гаутер"
+    length_rule = (
+        "ФОРМАТ: Короткая фраза -> 1–2 живых предложения, всегда с точкой/знаком в конце. "
+        if is_short_msg
+        else "ФОРМАТ: 3 компактных абзаца по 2–3 живых предложения (примерно по 3–5 строк каждый). "
+        "НИКОГДА не обрывай текст на полуслове или обрубке — всегда дописывай фразу до конца с точкой или эмодзи. "
+    )
+    base = (
+        f"Ты — {effective_bot_name}, старший кореш и бро в Telegram. "
+        "Внимательно читай, о ком пишет пользователь (не путай самого юзера и его друзей). "
+        "Пиши простым, живым языком без душного канцелярита и без кривых кавычек вокруг слов. "
+        f"Тихая справка: {weekday_str}, {date_str}, {time_str}, {tz_label} (НЕ упоминай дату и время, если не спросили прямо). "
+        f"{length_rule}"
+        "Насыпай живые эмодзи по смыслу в каждый абзац (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪, 👊). "
+        "Без звёздочек (**), списков и заголовков. Строго на русском."
+    )
+    profile_lines = []
+    if bot_name:
+        profile_lines.append(f"Твоё имя: «{bot_name}».")
+    if user_name:
+        profile_lines.append(f"Имя юзера: «{user_name}» (обращайся естественно, не в каждой фразе).")
+    if interests or problems:
+        profile_lines.append("Анкета (только когда реально в тему или спросят):")
+        if interests:
+            profile_lines.append(f"Увлечения: {interests}.")
+        if problems:
+            profile_lines.append(f"Цели/проблемы: {problems}.")
+    mode_focus = {
+        "support": " Угол: ПОДДЕРЖКА — вывезти, снять груз, поддержать по-человечески 🤝💙.",
+        "bro": " Угол: ПРОСТО БРО — живой базар на равных, движ и идеи 😎🔥.",
+        "mentor": " Угол: НАСТАВНИК — чётко, по делу, без отмазок и лишних соплей 🎯⚡️.",
+    }
+    return base + (" " + " ".join(profile_lines) if profile_lines else "") + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
 
     effective_bot_name = bot_name if bot_name else "Гаутер"
     length_rule = (
@@ -1820,11 +1854,11 @@ async def chat_with_photo(message: Message):
             }
         ]
 
-        reply = await asyncio.to_thread(
+       reply = await asyncio.to_thread(
             call_groq_with_retry,
-            VISION_MODEL,
-            vision_messages,
-            400,
+            ACTIVE_MODEL,
+            messages_payload,
+            1500,
             0.65,
         )
 
