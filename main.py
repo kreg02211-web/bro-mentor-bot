@@ -1836,7 +1836,7 @@ async def _notification_worker():
                 mode = rec.get("mode", DEFAULT_MODE)
                 profile = rec.get("profile") or {}
                 history = rec.get("history") or []
-     try:
+    try:
                     msgs = _build_checkin_prompt(lang, mode, profile, history, due_slot_index)
                     ping_text = await asyncio.to_thread(
                         call_groq_with_retry,
