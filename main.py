@@ -1874,7 +1874,7 @@ async def chat_with_ai(message: Message, state: FSMContext):
         + [{"role": "user", "content": message.text}]
     )
 
-   await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")
+    await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")
     try:
         reply = await asyncio.to_thread(
             call_groq_with_retry,
