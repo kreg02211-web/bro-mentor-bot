@@ -1882,7 +1882,7 @@ async def chat_with_ai(message: Message, state: FSMContext):
             messages_payload,
             700,
             0.65,
-        )
+       )
         _, left_after = consume_one_message(user_id)
 
         history.append({"role": "user", "content": message.text})
