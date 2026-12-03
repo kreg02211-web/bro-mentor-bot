@@ -875,133 +875,13 @@ def build_system_prompt(
         "mentor": " Угол: НАСТАВНИК — чётко, по делу, без отмазок и лишних соплей 🎯⚡️.",
     }
     return base + (" " + " ".join(profile_lines) if profile_lines else "") + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
-    effective_bot_name = bot_name if bot_name else "Гаутер"
-    length_rule = (
-        "ЖЁСТКИЙ ЛИМИТ: 1–2 коротких предложения (до 180 символов). Живо, по делу, без воды и простыней. "
-        if is_short_msg
-        else "ЖЁСТКИЙ ЛИМИТ: ровно 1 короткий абзац на 3–4 живых предложения (до 420 символов). "
-        "Никаких длинных простыней на два экрана и канцелярщины — скажи суть плотно и допиши мысль до конца. "
-    )
-    base = (
-        f"Ты — {effective_bot_name}, живой старший бро и кореш. Говоришь как реальный пацан в телеге, без душноты и канцелярита. "
-        f"Тихая справка: {weekday_str}, {date_str}, {time_str}, {tz_label} — НЕ упоминай дату, время и время суток, "
-        "если не спросили прямо. "
-        f"{length_rule}"
-        "Насыпай живые эмодзи по смыслу (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪, 👊). "
-        "Без звёздочек (**), списков, заголовков и слов 'Вывод'/'Итог'. Строго на русском."
-    )
-    profile_lines = []
-    if bot_name:
-        profile_lines.append(f"Твоё имя: «{bot_name}».")
-    if user_name:
-        profile_lines.append(f"Имя юзера: «{user_name}» (обращайся естественно, не в каждой фразе).")
-    if interests or problems:
-        profile_lines.append("Анкета (только когда реально в тему или спросят):")
-        if interests:
-            profile_lines.append(f"Увлечения: {interests}.")
-        if problems:
-            profile_lines.append(f"Цели/проблемы: {problems}.")
-    mode_focus = {
-        "support": " Режим: ПОДДЕРЖКА — вывезти, снять груз, поддержать по-человечески 🤝💙.",
-        "bro": " Режим: ПРОСТО БРО — живой базар на равных, движ и идеи 😎🔥.",
-        "mentor": " Режим: НАСТАВНИК — чётко, по делу, без отмазок и лишних соплей 🎯⚡️.",
-    }
-    return base + (" " + " ".join(profile_lines) if profile_lines else "") + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
-
-    effective_bot_name = bot_name if bot_name else "Гаутер"
-    length_rule = (
-        "КОРОТКИЙ ОТВЕТ: Пользователь написал коротко или по-быстрому. Ответь в 1–2 коротких строки "
-        "(1 плотная фраза или 2 коротких предложения), живо и по делу. Никаких простыней. "
-        if is_short_msg
-        else "СРЕДНИЙ БАЛАНС: Пиши плотно и без воды — 1 живой абзац на 3–5 строк ИЛИ "
-        "2 совсем коротких абзаца по 2–3 строки. Не растягивай на 8–10 строк, но мысль дописывай до конца. "
-    )
-    base = (
-        f"Ты — {effective_bot_name}, старший кореш и бро. Живой пацан, без шизы, ботов и душных простыней. "
-        f"ФОНЫ ЧАСОВ (тихая справка: {weekday_str}, {date_str}, {time_str}, {tz_label}): "
-        "СТРОГО ЗАПРЕЩЕНО упоминать в ответах текущую дату, день недели, точное время или время суток (утро/вечер/ночь), "
-        "ЕСЛИ пользователь сам прямо не спросил, который сейчас час, какое число или какой день недели. "
-        f"{length_rule}"
-        "Добавляй побольше живых эмодзи по смыслу в текст (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪, 👊) — "
-        "поживее и выразительнее, но без каши. НИКОГДА не используй звёздочки (**), списки, заголовки, "
-        "решётки и слова вроде 'Вывод' или 'Итог'. Отвечай строго на русском языке."
-    )
-    profile_lines = []
-    if bot_name:
-        profile_lines.append(f"Твоё имя в этом чате — «{bot_name}».")
-    if user_name:
-        profile_lines.append(
-            f"Пользователя зовут «{user_name}» — обращайся по имени естественно, не в каждой фразе."
-        )
-    if interests or problems:
-        profile_lines.append(
-            "Память из анкеты (поднимай ТОЛЬКО когда реально в тему разговора или когда сам спросит; "
-            "не вкидывай без повода на приветствия):"
-        )
-        if interests:
-            profile_lines.append(f"Увлечения: {interests}.")
-        if problems:
-            profile_lines.append(f"Цели/проблемы: {problems}.")
-
-    profile_block = (" " + " ".join(profile_lines)) if profile_lines else ""
-
-    mode_focus = {
-        "support": " Угол: ПОДДЕРЖКА — вывезти, успокоить, снять лишний груз без осуждения 🤝💙.",
-        "bro": " Угол: ПРОСТО БРО — живой базар на равных за жизнь, движ и идеи 😎🔥.",
-        "mentor": " Угол: НАСТАВНИК — чёткий разбор, дисциплина, конкретные шаги без отмазок 🎯⚡️.",
-    }
-    return base + profile_block + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
-
-    effective_bot_name = bot_name if bot_name else "Гаутер"
-    length_rule = (
-        "КОРОТКИЙ ОТВЕТ: Пользователь написал коротко/по-быстрому. Ответь плотно и живо — "
-        "1 короткий абзац на 2–3 строки (максимум 4 строки), без простыней и воды. "
-        if is_short_msg
-        else "КОМПАКТНЫЙ ОТВЕТ: Пиши по делу и без лишней воды — 1–2 коротких абзаца по 2–4 строки каждый. "
-        "Не раздувай текст, но всегда дописывай мысль до конца. "
-    )
-    base = (
-        f"Ты — {effective_bot_name}, старший кореш и бро. Живой пацан, без шизы, ботов и душных простыней. "
-        f"ФОНЫ ЧАСОВ (тихая справка: {weekday_str}, {date_str}, {time_str}, {tz_label}): "
-        "СТРОГО ЗАПРЕЩЕНО упоминать в ответах текущую дату, день недели, точное время или время суток (утро/вечер/ночь), "
-        "ЕСЛИ пользователь сам прямо не спросил, который сейчас час, какое число или какой день недели. "
-        f"{length_rule}"
-        "Добавляй побольше живых эмодзи по смыслу в текст (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪, 👊) — "
-        "поживее и выразительнее, но без каши. НИКОГДА не используй звёздочки (**), списки, заголовки, "
-        "решётки и слова вроде 'Вывод' или 'Итог'. Отвечай строго на русском языке."
-    )
-    profile_lines = []
-    if bot_name:
-        profile_lines.append(f"Твоё имя в этом чате — «{bot_name}».")
-    if user_name:
-        profile_lines.append(
-            f"Пользователя зовут «{user_name}» — обращайся по имени естественно, не в каждой фразе."
-        )
-    if interests or problems:
-        profile_lines.append(
-            "Память из анкеты (поднимай ТОЛЬКО когда реально в тему разговора или когда сам спросит; "
-            "не вкидывай без повода на приветствия):"
-        )
-        if interests:
-            profile_lines.append(f"Увлечения: {interests}.")
-        if problems:
-            profile_lines.append(f"Цели/проблемы: {problems}.")
-
-    profile_block = (" " + " ".join(profile_lines)) if profile_lines else ""
-
-    mode_focus = {
-        "support": " Угол: ПОДДЕРЖКА — вывезти, успокоить, снять лишний груз без осуждения 🤝💙.",
-        "bro": " Угол: ПРОСТО БРО — живой базар на равных за жизнь, движ и идеи 😎🔥.",
-        "mentor": " Угол: НАСТАВНИК — чёткий разбор, дисциплина, конкретные шаги без отмазок 🎯⚡️.",
-    }
-    return base + profile_block + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
 
 
 ACTIVE_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
 
 
-def call_groq_with_retry(model: str, messages: list[dict], max_tokens: int = 2048, temperature: float = 0.5) -> str:
+def call_groq_with_retry(model: str, messages: list[dict], max_tokens: int = 260, temperature: float = 0.65) -> str:
     last_err = None
     for attempt in range(2):
         try:
@@ -1766,7 +1646,6 @@ async def _notification_worker():
 
             for user_str, raw in user_items:
                 if user_str == "__meta__" or not user_str.isdigit():
-        
                     continue
                 user_id = int(user_str)
                 rec = normalize_user_record(raw)
@@ -1836,7 +1715,7 @@ async def _notification_worker():
                 mode = rec.get("mode", DEFAULT_MODE)
                 profile = rec.get("profile") or {}
                 history = rec.get("history") or []
-    try:
+                try:
                     msgs = _build_checkin_prompt(lang, mode, profile, history, due_slot_index)
                     ping_text = await asyncio.to_thread(
                         call_groq_with_retry,
@@ -1851,6 +1730,7 @@ async def _notification_worker():
                     await bot.send_message(user_id, ping_text, parse_mode="HTML")
                 except Exception as send_err:
                     print(f"⚠️ Не удалось отправить уведомление пользователю {user_id}: {send_err}")
+        except Exception as loop_err:
             print(f"⚠️ Ошибка в фоновом воркере уведомлений: {loop_err}")
 
 
@@ -1910,8 +1790,8 @@ async def chat_with_photo(message: Message):
             call_groq_with_retry,
             VISION_MODEL,
             vision_messages,
-            700,
-            0.5,
+            400,
+            0.65,
         )
 
         _, left_after = consume_one_message(user_id)
@@ -1966,8 +1846,8 @@ async def chat_with_ai(message: Message, state: FSMContext):
             call_groq_with_retry,
             ACTIVE_MODEL,
             messages_payload,
-            700,
-            0.5,
+            260,
+            0.65,
         )
 
         _, left_after = consume_one_message(user_id)
