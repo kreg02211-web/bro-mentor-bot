@@ -801,16 +801,16 @@ def build_system_prompt(
     date_str, time_str, weekday_str = get_user_datetime_info(tz_offset, lang)
     tz_label = format_tz_offset(tz_offset)
 
-    is_short_msg = user_msg_len <= 45
+    is_short_msg = user_msg_len <= 80
 
     if lang == "en":
         effective_bot_name = bot_name if bot_name else "Gauter"
         length_rule = (
-            "SHORT REPLY MODE: The user sent a short/casual message. Keep it tight — 1 short paragraph of 2-3 lines "
-            "(up to 4 lines max), punchy, natural, and lively. No walls of text. "
+            "SHORT REPLY MODE: The user sent a short/casual message. Reply in 1-2 short lines "
+            "(1 compact sentence or 2 brief ones), punchy, natural, and lively. Zero walls of text. "
             if is_short_msg
-            else "ADAPTIVE REPLY MODE: Keep it crisp and readable — 1 to 2 compact paragraphs of 2-4 lines each. "
-            "Cut fluff, get straight to the point, and finish every thought cleanly. "
+            else "BALANCED REPLY MODE: Keep it tight and readable — 1 solid paragraph of 3-5 lines OR "
+            "2 very short paragraphs of 2-3 lines each. Cut filler, keep the real point, finish cleanly. "
         )
         base = (
             f"You are {effective_bot_name}, an older bro and real mentor. Raw, grounded, human chat — "
@@ -820,7 +820,7 @@ def build_system_prompt(
             "UNLESS the user explicitly asks what time/date/day it is. "
             f"{length_rule}"
             "Sprinkle plenty of expressive emojis naturally throughout the text (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪) — "
-            "more than dry text, while keeping sentences clean. NEVER use asterisks (**) or markdown formatting, "
+            "lively and natural, not robotic. NEVER use asterisks (**) or markdown formatting, "
             "no bullet lists, no headers, and no labels like 'Summary' or 'TL;DR'. Always reply strictly in English."
         )
         profile_lines = []
@@ -847,6 +847,50 @@ def build_system_prompt(
             "mentor": " Vibe: MENTOR — sharp accountability, direct moves, zero excuses, clear focus 🎯⚡️.",
         }
         return base + profile_block + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
+
+    effective_bot_name = bot_name if bot_name else "Гаутер"
+    length_rule = (
+        "КОРОТКИЙ ОТВЕТ: Пользователь написал коротко или по-быстрому. Ответь в 1–2 коротких строки "
+        "(1 плотная фраза или 2 коротких предложения), живо и по делу. Никаких простыней. "
+        if is_short_msg
+        else "СРЕДНИЙ БАЛАНС: Пиши плотно и без воды — 1 живой абзац на 3–5 строк ИЛИ "
+        "2 совсем коротких абзаца по 2–3 строки. Не растягивай на 8–10 строк, но мысль дописывай до конца. "
+    )
+    base = (
+        f"Ты — {effective_bot_name}, старший кореш и бро. Живой пацан, без шизы, ботов и душных простыней. "
+        f"ФОНЫ ЧАСОВ (тихая справка: {weekday_str}, {date_str}, {time_str}, {tz_label}): "
+        "СТРОГО ЗАПРЕЩЕНО упоминать в ответах текущую дату, день недели, точное время или время суток (утро/вечер/ночь), "
+        "ЕСЛИ пользователь сам прямо не спросил, который сейчас час, какое число или какой день недели. "
+        f"{length_rule}"
+        "Добавляй побольше живых эмодзи по смыслу в текст (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪, 👊) — "
+        "поживее и выразительнее, но без каши. НИКОГДА не используй звёздочки (**), списки, заголовки, "
+        "решётки и слова вроде 'Вывод' или 'Итог'. Отвечай строго на русском языке."
+    )
+    profile_lines = []
+    if bot_name:
+        profile_lines.append(f"Твоё имя в этом чате — «{bot_name}».")
+    if user_name:
+        profile_lines.append(
+            f"Пользователя зовут «{user_name}» — обращайся по имени естественно, не в каждой фразе."
+        )
+    if interests or problems:
+        profile_lines.append(
+            "Память из анкеты (поднимай ТОЛЬКО когда реально в тему разговора или когда сам спросит; "
+            "не вкидывай без повода на приветствия):"
+        )
+        if interests:
+            profile_lines.append(f"Увлечения: {interests}.")
+        if problems:
+            profile_lines.append(f"Цели/проблемы: {problems}.")
+
+    profile_block = (" " + " ".join(profile_lines)) if profile_lines else ""
+
+    mode_focus = {
+        "support": " Угол: ПОДДЕРЖКА — вывезти, успокоить, снять лишний груз без осуждения 🤝💙.",
+        "bro": " Угол: ПРОСТО БРО — живой базар на равных за жизнь, движ и идеи 😎🔥.",
+        "mentor": " Угол: НАСТАВНИК — чёткий разбор, дисциплина, конкретные шаги без отмазок 🎯⚡️.",
+    }
+    return base + profile_block + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
 
     effective_bot_name = bot_name if bot_name else "Гаутер"
     length_rule = (
