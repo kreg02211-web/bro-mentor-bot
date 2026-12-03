@@ -1836,22 +1836,21 @@ async def _notification_worker():
                 mode = rec.get("mode", DEFAULT_MODE)
                 profile = rec.get("profile") or {}
                 history = rec.get("history") or []
-        try:
-            msgs = _build_checkin_prompt(lang, mode, profile, history, due_slot_index)
-            reply = await asyncio.to_thread(
-                call_groq_with_retry,
-                ACTIVE_MODEL,
-                messages_payload,
-                260,
-                0.65,
-            )
+     try:
+                    msgs = _build_checkin_prompt(lang, mode, profile, history, due_slot_index)
+                    ping_text = await asyncio.to_thread(
+                        call_groq_with_retry,
+                        ACTIVE_MODEL,
+                        msgs,
+                        220,
+                        0.7,
+                    )
                     if is_paid_slot:
                         left_now = get_total_messages_left(get_user_record(user_id))
                         ping_text = append_messages_footer(ping_text, left_now, lang)
                     await bot.send_message(user_id, ping_text, parse_mode="HTML")
                 except Exception as send_err:
                     print(f"⚠️ Не удалось отправить уведомление пользователю {user_id}: {send_err}")
-        except Exception as loop_err:
             print(f"⚠️ Ошибка в фоновом воркере уведомлений: {loop_err}")
 
 
