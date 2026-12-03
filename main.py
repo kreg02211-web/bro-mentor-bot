@@ -1766,6 +1766,7 @@ async def _notification_worker():
 
             for user_str, raw in user_items:
                 if user_str == "__meta__" or not user_str.isdigit():
+        
                     continue
                 user_id = int(user_str)
                 rec = normalize_user_record(raw)
@@ -1835,7 +1836,7 @@ async def _notification_worker():
                 mode = rec.get("mode", DEFAULT_MODE)
                 profile = rec.get("profile") or {}
                 history = rec.get("history") or []
-                try:
+        try:
                 msgs = _build_checkin_prompt(lang, mode, profile, history, due_slot_index)
                   reply = await asyncio.to_thread(
                       call_groq_with_retry,
