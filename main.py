@@ -1836,7 +1836,7 @@ async def _notification_worker():
                 profile = rec.get("profile") or {}
                 history = rec.get("history") or []
                 try:
-                    msgs = _build_checkin_prompt(lang, mode, profile, history, due_slot_index)
+                msgs = _build_checkin_prompt(lang, mode, profile, history, due_slot_index)
                   reply = await asyncio.to_thread(
                       call_groq_with_retry,
                       ACTIVE_MODEL,
