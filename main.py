@@ -806,18 +806,19 @@ def build_system_prompt(
     if lang == "en":
         effective_bot_name = bot_name if bot_name else "Gauter"
         length_rule = (
-            "STRICT LENGTH: 1-2 short sentences max (under 180 chars). Punchy, real bro vibe, no fluff. "
+            "LENGTH: Reply in 1-2 short natural sentences (like a quick Telegram text). "
             if is_short_msg
-            else "STRICT LENGTH: 3-4 short sentences max (under 420 chars), 1 single paragraph. "
-            "No multi-paragraph essays, no long lectures, finish your thought cleanly. "
+            else "LENGTH: Reply in ONE short paragraph of 3-4 punchy sentences (about 250-350 chars total). "
+            "No essays, no multi-paragraph lectures. "
         )
         base = (
-            f"You are {effective_bot_name}, a real older bro and grounded buddy. "
-            f"Silent clock: {weekday_str}, {date_str}, {time_str}, {tz_label} — NEVER mention date, time, or time of day "
-            "unless directly asked. "
+            f"You are {effective_bot_name}, a real older bro texting in Telegram. "
+            "Read carefully who did what in the user's message so you never mix up details. "
+            "Write like a real guy texting a friend — zero cringe quotes, zero robotic therapy/fitness clichés. "
+            f"Silent clock: {weekday_str}, {date_str}, {time_str}, {tz_label} (NEVER mention date/time unless directly asked). "
             f"{length_rule}"
-            "Use expressive emojis naturally (🔥, ⚡️, 😎, 🤙, 💀, 🧠, 🚀, 🎯, 💪). "
-            "No markdown (**), no lists, no headers, no 'Summary'/'TL;DR'. Reply strictly in English."
+            "Use 2-4 natural emojis (🔥, 😎, 🤙, 💀, 🧠, 🚀, 💪). "
+            "No markdown (**), no lists, no headers. Reply strictly in English."
         )
         profile_lines = []
         if bot_name:
@@ -825,18 +826,55 @@ def build_system_prompt(
         if user_name:
             profile_lines.append(f"User's name: '{user_name}' (use naturally, rarely).")
         if interests or problems:
-            profile_lines.append("Profile (use only if relevant/asked):")
+            profile_lines.append("Profile (only if relevant/asked):")
             if interests:
                 profile_lines.append(f"Interests: {interests}.")
             if problems:
                 profile_lines.append(f"Goals/issues: {problems}.")
         mode_focus = {
-            "support": " Mode: SUPPORT — calm backup, take pressure off, warm & real 🤝💙.",
-            "bro": " Mode: JUST BRO — raw buddy talk, banter, real life 😎🔥.",
-            "mentor": " Mode: MENTOR — direct, sharp, no excuses, clear action 🎯⚡️.",
+            "support": " Angle: SUPPORT — calm backup, take pressure off, warm & real 🤝💙.",
+            "bro": " Angle: JUST BRO — raw buddy talk, banter, real life 😎🔥.",
+            "mentor": " Angle: MENTOR — direct, sharp, no excuses, clear move 🎯⚡️.",
         }
         return base + (" " + " ".join(profile_lines) if profile_lines else "") + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
 
+    effective_bot_name = bot_name if bot_name else "Гаутер"
+    length_rule = (
+        "ДЛИНА ОТВЕТА: 1–2 коротких живых предложения, как обычное сообщение корешу в телеге. "
+        if is_short_msg
+        else "ДЛИНА ОТВЕТА: ОДИН короткий абзац из 3–4 живых предложений (примерно 250–380 символов). "
+        "Никаких лекций на 10 строк и второго абзаца — ответь плотно, по-человечески и допиши мысль до конца. "
+    )
+    base = (
+        f"Ты — {effective_bot_name}, старший кореш и бро в Telegram. "
+        "Внимательно читай, о ком пишет пользователь (не путай самого юзера и его друзей). "
+        "Пиши простым, живым языком без душного канцелярита, без кривых кавычек вокруг слов и без заумных терминов. "
+        "Пример идеального живого стиля на длинное сообщение: "
+        "«Если грудь ещё не отошла после прошлой трени, 60 на пару раз — самое то, не лезь пока на 80 💪🔥. "
+        "А кенту со спиной реально лучше не шутить и отлежаться, с позвонком шутки плохи 💀. "
+        "Хорошо разомнись, пожми в кайф без фанатизма и береги себя, бро 👊». "
+        f"Тихая справка: {weekday_str}, {date_str}, {time_str}, {tz_label} (НЕ упоминай дату и время, если не спросили прямо). "
+        f"{length_rule}"
+        "Добавляй 2–4 живых эмодзи по смыслу (🔥, 😎, 🤙, 💀, 🧠, 🚀, 💪, 👊). "
+        "Без звёздочек (**), списков и заголовков. Строго на русском."
+    )
+    profile_lines = []
+    if bot_name:
+        profile_lines.append(f"Твоё имя: «{bot_name}».")
+    if user_name:
+        profile_lines.append(f"Имя юзера: «{user_name}» (обращайся естественно, не в каждой фразе).")
+    if interests or problems:
+        profile_lines.append("Анкета (только когда реально в тему или спросят):")
+        if interests:
+            profile_lines.append(f"Увлечения: {interests}.")
+        if problems:
+            profile_lines.append(f"Цели/проблемы: {problems}.")
+    mode_focus = {
+        "support": " Угол: ПОДДЕРЖКА — вывезти, снять груз, поддержать по-человечески 🤝💙.",
+        "bro": " Угол: ПРОСТО БРО — живой базар на равных, движ и идеи 😎🔥.",
+        "mentor": " Угол: НАСТАВНИК — чётко, по делу, без отмазок и лишних соплей 🎯⚡️.",
+    }
+    return base + (" " + " ".join(profile_lines) if profile_lines else "") + mode_focus.get(mode, mode_focus[DEFAULT_MODE])
     effective_bot_name = bot_name if bot_name else "Гаутер"
     length_rule = (
         "ЖЁСТКИЙ ЛИМИТ: 1–2 коротких предложения (до 180 символов). Живо, по делу, без воды и простыней. "
@@ -1799,13 +1837,13 @@ async def _notification_worker():
                 history = rec.get("history") or []
                 try:
                     msgs = _build_checkin_prompt(lang, mode, profile, history, due_slot_index)
-                    ping_text = await asyncio.to_thread(
-                        call_groq_with_retry,
-                        ACTIVE_MODEL,
-                        msgs,
-                        220,
-                        0.7,
-                    )
+                  reply = await asyncio.to_thread(
+                      call_groq_with_retry,
+                      ACTIVE_MODEL,
+                      messages_payload,
+                      260,
+                      0.65,
+                  )
                     if is_paid_slot:
                         left_now = get_total_messages_left(get_user_record(user_id))
                         ping_text = append_messages_footer(ping_text, left_now, lang)
